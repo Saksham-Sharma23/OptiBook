@@ -1,0 +1,168 @@
+import 'dart:typed_data';
+
+import 'package:flutter/services.dart' show rootBundle;
+import 'package:pdf/pdf.dart';
+import 'package:pdf/widgets.dart' as pw;
+
+import '../../core/format.dart';
+import '../../core/optics.dart';
+import '../../data/models/bill.dart';
+import '../../data/models/prescription.dart';
+import '../../data/models/shop.dart';
+
+const _navy = PdfColor.fromInt(0xFF14365F);
+const _light = PdfColor.fromInt(0xFFEFF5FB);
+
+/// Builds the customer bill as a PDF (A5, fits phones and printers).
+Future<Uint8List> buildBillPdf(Bill bill, ShopSettings shop, {Prescription? rx}) async {
+  final base = pw.Font.ttf(await rootBundle.load('assets/fonts/Inter-400.ttf'));
+  final semi = pw.Font.ttf(await rootBundle.load('assets/fonts/Inter-600.ttf'));
+  final bolder = pw.Font.ttf(await rootBundle.load('assets/fonts/Inter-700.ttf'));
+  final doc = pw.Document(
+    title: bill.billNo,
+    author: shop.name,
+    theme: pw.ThemeData.withFont(base: base, bold: bolder, fontFallback: [semi]),
+  );
+  final small = const pw.TextStyle(fontSize: 8, color: PdfColors.grey700);
+  final bold = pw.TextStyle(fontWeight: pw.FontWeight.bold);
+
+  pw.Widget cell(String t, {bool header = false, pw.TextAlign align = pw.TextAlign.left}) => pw.Padding(
+        padding: const pw.EdgeInsets.symmetric(horizontal: 4, vertical: 3),
+        child: pw.Text(t,
+            textAlign: align,
+            style: pw.TextStyle(fontSize: 9, fontWeight: header ? pw.FontWeight.bold : null,
+                color: header ? PdfColors.white : PdfColors.black)),
+      );
+
+  pw.Widget totalRow(String label, String value, {bool strong = false}) => pw.Padding(
+        padding: const pw.EdgeInsets.symmetric(vertical: 1.5),
+        child: pw.Row(children: [
+          pw.Expanded(child: pw.Text(label, style: pw.TextStyle(fontSize: strong ? 11 : 9, fontWeight: strong ? pw.FontWeight.bold : null))),
+          pw.Text(value, style: pw.TextStyle(fontSize: strong ? 11 : 9, fontWeight: strong ? pw.FontWeight.bold : null)),
+        ]),
+      );
+
+  doc.addPage(
+    pw.Page(
+      pageFormat: PdfPageFormat.a5,
+      margin: const pw.EdgeInsets.all(24),
+      build: (_) => pw.Column(
+        crossAxisAlignment: pw.CrossAxisAlignment.stretch,
+        children: [
+          // Shop letterhead
+          pw.Text(shop.name, style: pw.TextStyle(color: _navy, fontSize: 17, fontWeight: pw.FontWeight.bold)),
+          if (shop.address.isNotEmpty) pw.Text(shop.address, style: small),
+          if (shop.phone.isNotEmpty || shop.gstin.isNotEmpty)
+            pw.Text([if (shop.phone.isNotEmpty) 'Phone ${shop.phone}', if (shop.gstin.isNotEmpty) 'GSTIN ${shop.gstin}'].join('   ·   '),
+                style: small),
+          pw.SizedBox(height: 8),
+          pw.Container(height: 1.2, color: _navy),
+          pw.SizedBox(height: 10),
+          pw.Row(
+            crossAxisAlignment: pw.CrossAxisAlignment.start,
+            children: [
+              pw.Expanded(
+                child: pw.Column(crossAxisAlignment: pw.CrossAxisAlignment.start, children: [
+                  pw.Text('Bill to', style: small),
+                  pw.Text(bill.customerName, style: bold),
+                  pw.Text('+91 ${bill.customerMobile}', style: const pw.TextStyle(fontSize: 9)),
+                ]),
+              ),
+              pw.Column(crossAxisAlignment: pw.CrossAxisAlignment.end, children: [
+                pw.Text('Bill No: ${bill.billNo}', style: bold),
+                if (bill.hasTemporaryNumber) pw.Text('(temporary, issued offline)', style: small),
+                pw.Text('Date: ${formatDateTime(bill.date)}', style: const pw.TextStyle(fontSize: 9)),
+                if (bill.deliveryDate != null)
+                  pw.Text('Delivery: ${formatDate(bill.deliveryDate!)}', style: const pw.TextStyle(fontSize: 9)),
+              ]),
+            ],
+          ),
+          pw.SizedBox(height: 10),
+          // Items
+          pw.Table(
+            border: pw.TableBorder.all(color: PdfColors.grey300, width: 0.5),
+            columnWidths: const {
+              0: pw.FixedColumnWidth(18),
+              1: pw.FlexColumnWidth(4),
+              2: pw.FixedColumnWidth(28),
+              3: pw.FixedColumnWidth(55),
+              4: pw.FixedColumnWidth(60),
+            },
+            children: [
+              pw.TableRow(decoration: const pw.BoxDecoration(color: _navy), children: [
+                cell('#', header: true),
+                cell('Item', header: true),
+                cell('Qty', header: true, align: pw.TextAlign.center),
+                cell('Rate', header: true, align: pw.TextAlign.right),
+                cell('Amount', header: true, align: pw.TextAlign.right),
+              ]),
+              for (var i = 0; i < bill.items.length; i++)
+                pw.TableRow(
+                  decoration: pw.BoxDecoration(color: i.isOdd ? _light : PdfColors.white),
+                  children: [
+                    cell('${i + 1}'),
+                    cell(bill.items[i].name),
+                    cell('${bill.items[i].qty}', align: pw.TextAlign.center),
+                    cell(money(bill.items[i].rate), align: pw.TextAlign.right),
+                    cell(money(bill.items[i].amount), align: pw.TextAlign.right),
+                  ],
+                ),
+            ],
+          ),
+          pw.SizedBox(height: 8),
+          pw.Row(crossAxisAlignment: pw.CrossAxisAlignment.start, children: [
+            // Prescription summary, if linked
+            pw.Expanded(
+              child: rx == null || !rx.hasPower
+                  ? pw.SizedBox()
+                  : pw.Column(crossAxisAlignment: pw.CrossAxisAlignment.start, children: [
+                      pw.Text('Prescription ${rx.rxNo}', style: small),
+                      pw.SizedBox(height: 2),
+                      pw.Table(
+                        border: pw.TableBorder.all(color: PdfColors.grey300, width: 0.5),
+                        children: [
+                          pw.TableRow(children: [for (final h in ['', 'SPH', 'CYL', 'AXIS', 'ADD']) cell(h)]),
+                          for (final e in [('R', rx.right), ('L', rx.left)])
+                            pw.TableRow(children: [
+                              cell(e.$1),
+                              cell(Optics.power(e.$2.sph)),
+                              cell(Optics.power(e.$2.cyl)),
+                              cell(e.$2.axis?.toString() ?? ''),
+                              cell(Optics.power(e.$2.add)),
+                            ]),
+                        ],
+                      ),
+                    ]),
+            ),
+            pw.SizedBox(width: 12),
+            pw.SizedBox(
+              width: 150,
+              child: pw.Column(children: [
+                totalRow('Subtotal', money(bill.subtotal)),
+                if (bill.discountAmount > 0)
+                  totalRow(
+                      'Discount${bill.discountType == DiscountType.percent ? ' (${bill.discountValue.toStringAsFixed(0)}%)' : ''}',
+                      '- ${money(bill.discountAmount)}'),
+                pw.Divider(height: 6, color: PdfColors.grey400),
+                totalRow('Total', money(bill.total), strong: true),
+                for (final p in bill.payments)
+                  totalRow('Paid ${formatShortDate(p.date)} (${p.mode.label})', money(p.amount)),
+                pw.Divider(height: 6, color: PdfColors.grey400),
+                totalRow(bill.hasDue ? 'Balance due' : 'Fully paid', money(bill.balance.clamp(0, double.infinity)), strong: true),
+              ]),
+            ),
+          ]),
+          pw.Spacer(),
+          if (bill.terms.isNotEmpty) ...[
+            pw.Text('Terms & Conditions', style: pw.TextStyle(fontSize: 8, fontWeight: pw.FontWeight.bold)),
+            for (final t in bill.terms) pw.Text('• $t', style: small),
+            pw.SizedBox(height: 8),
+          ],
+          if (shop.footer.isNotEmpty)
+            pw.Center(child: pw.Text(shop.footer, style: pw.TextStyle(color: _navy, fontWeight: pw.FontWeight.bold))),
+        ],
+      ),
+    ),
+  );
+  return doc.save();
+}

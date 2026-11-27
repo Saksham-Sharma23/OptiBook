@@ -1,0 +1,47 @@
+{
+  "project_info": {
+    "project_number": "534704218359",
+    "project_id": "optibook-4fe9f",
+    "storage_bucket": "optibook-4fe9f.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:534704218359:android:d84d9c1cd8f141d7be33f2",
+        "android_client_info": {
+          "package_name": "com.optibook.optibook"
+        }
+      },
+      "oauth_client": [
+        {
+          "client_id": "534704218359-76nv1jl2su6pjnnee9pk579tov2d3thl.apps.googleusercontent.com",
+          "client_type": 1,
+          "android_info": {
+            "package_name": "com.optibook.optibook",
+            "certificate_hash": "699f03234f0aa42fd933830dd0405aec746de7bb"
+          }
+        },
+        {
+          "client_id": "534704218359-u9s40kccm2q23m01bv70hicrpkudq4l9.apps.googleusercontent.com",
+          "client_type": 3
+        }
+      ],
+      "api_key": [
+        {
+          "current_key": "AIzaSyBAWMm4799T9rwitv8Wp5rgilIKqvvs1lc"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": [
+            {
+              "client_id": "534704218359-u9s40kccm2q23m01bv70hicrpkudq4l9.apps.googleusercontent.com",
+              "client_type": 3
+            }
+          ]
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

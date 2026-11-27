@@ -1,0 +1,234 @@
+import 'dart:convert';
+import 'dart:io';
+import 'dart:typed_data';
+
+import 'package:fake_cloud_firestore/fake_cloud_firestore.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:optibook/data/models/bill.dart';
+import 'package:optibook/data/models/prescription.dart';
+import 'package:optibook/data/photos/photo_cloud.dart';
+import 'package:optibook/data/photos/photo_sync.dart';
+import 'package:optibook/data/prefs.dart';
+import 'package:optibook/data/providers.dart';
+import 'package:optibook/data/repositories/firestore_repositories.dart';
+import 'package:optibook/data/session.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
+const session = ShopSession(shopId: 'shopA', uid: 'owner1');
+Future<void> settle() => Future<void>.delayed(const Duration(milliseconds: 20));
+
+/// Drive stand-in: records uploads, can be "disconnected" or made to fail.
+class FakePhotoCloud implements PhotoCloud {
+  bool connected = false;
+  bool failUploads = false;
+  final uploads = <String, Uint8List>{};
+  final names = <String>[];
+  final folders = <String>[];
+  final folderIds = <String>[];
+
+  @override
+  Future<bool> isConnected() async => connected;
+
+  @override
+  Future<bool> connect() async => connected = true;
+
+  @override
+  Future<String> upload(
+    Uint8List bytes,
+    String fileName, {
+    required String customerId,
+    required String customerFolderName,
+  }) async {
+    if (failUploads) throw const SocketException('offline');
+    final id = 'file${uploads.length + 1}';
+    uploads[id] = bytes;
+    names.add(fileName);
+    folders.add(customerFolderName);
+    folderIds.add(customerId);
+    return id;
+  }
+
+  @override
+  Future<Uint8List> download(String fileId) async => uploads[fileId]!;
+}
+
+void main() {
+  group('Temporary numbers', () {
+    test('are recognised', () {
+      expect(isTemporaryNumber('INV-T-7F3K'), isTrue);
+      expect(isTemporaryNumber('RX-T-AB2C'), isTrue);
+      expect(isTemporaryNumber('INV-0042'), isFalse);
+      expect(isTemporaryNumber('TEST-0001'), isFalse);
+    });
+
+    test('are replaced with the next permanent number once online', () async {
+      final db = FakeFirebaseFirestore();
+      final bills = FirestoreBillRepository(db, session);
+      await db.doc('shops/shopA').set({'billPrefix': 'INV', 'rxPrefix': 'RX'});
+      await db.doc('shops/shopA/counters/bill').set({'value': 5});
+      // Two bills saved offline with temporary numbers, one normal bill.
+      await db.doc('shops/shopA/bills/t1').set({..._bill('INV-T-AAAA').toMap(), 'numberPending': true});
+      await db.doc('shops/shopA/bills/t2').set({..._bill('INV-T-BBBB').toMap(), 'numberPending': true});
+      await db.doc('shops/shopA/bills/ok').set({..._bill('INV-0005').toMap(), 'numberPending': false});
+
+      expect(await bills.finalizePendingNumbers(), 2);
+      final t1 = (await bills.get('t1'))!.billNo;
+      final t2 = (await bills.get('t2'))!.billNo;
+      expect({t1, t2}, {'INV-0006', 'INV-0007'});
+      expect((await bills.get('ok'))!.billNo, 'INV-0005');
+      expect((await db.doc('shops/shopA/counters/bill').get())['value'], 7);
+      expect((await db.doc('shops/shopA/bills/t1').get())['numberPending'], isFalse);
+
+      // Running again changes nothing.
+      expect(await bills.finalizePendingNumbers(), 0);
+    });
+
+    test('prescriptions use their own counter and prefix', () async {
+      final db = FakeFirebaseFirestore();
+      final rxs = FirestorePrescriptionRepository(db, session);
+      await db.doc('shops/shopA').set({'rxPrefix': 'EYE', 'billPrefix': 'INV'});
+      await db.doc('shops/shopA/prescriptions/p1').set({..._rx('EYE-T-CCCC').toMap(), 'numberPending': true});
+      expect(await rxs.finalizePendingNumbers(), 1);
+      expect((await rxs.get('p1'))!.rxNo, 'EYE-0001');
+    });
+  });
+
+  group('Photo upload queue', () {
+    late FakeFirebaseFirestore db;
+    late FakePhotoCloud cloud;
+    late ProviderContainer c;
+    late File photo;
+
+    setUp(() async {
+      SharedPreferences.setMockInitialValues({});
+      final prefs = await SharedPreferences.getInstance();
+      db = FakeFirebaseFirestore();
+      cloud = FakePhotoCloud();
+      c = ProviderContainer(overrides: [
+        firestoreProvider.overrideWithValue(db),
+        prefsProvider.overrideWithValue(prefs),
+        photoCloudProvider.overrideWithValue(cloud),
+      ]);
+      addTearDown(c.dispose);
+      c.read(sessionProvider.notifier).signIn(session);
+      final dir = await Directory.systemTemp.createTemp('optibook_test');
+      addTearDown(() => dir.delete(recursive: true));
+      photo = File('${dir.path}/slip.jpg')..writeAsBytesSync([1, 2, 3, 4]);
+    });
+
+    Future<Prescription> saveRxWithPhoto() async {
+      final saved = await c.read(prescriptionRepositoryProvider).save(_rx('', photos: [photo.path]));
+      await settle();
+      return saved;
+    }
+
+    test('waits for Drive, then uploads and points the prescription at the Drive file', () async {
+      final rx = await saveRxWithPhoto();
+      await c.read(photoSyncProvider.notifier).enqueue(rx);
+      await settle();
+      expect(c.read(photoSyncProvider).pending, 1, reason: 'Drive not connected yet');
+      expect(c.read(photoSyncProvider).connected, isFalse);
+      expect(cloud.uploads, isEmpty);
+
+      await c.read(photoSyncProvider.notifier).connect();
+      await settle();
+      expect(cloud.uploads.keys, ['file1']);
+      expect(cloud.names.single, 'RX-0001 · 27 Nov 2026 · 1.jpg');
+      expect(cloud.folders.single, 'Ramesh Kumar (9876543210)', reason: 'one Drive folder per customer');
+      expect(cloud.folderIds.single, 'c1');
+      expect(c.read(photoSyncProvider).pending, 0);
+      final updated = await c.read(prescriptionRepositoryProvider).get(rx.id);
+      expect(updated!.photoPaths, ['drive:file1']);
+      expect(updated.localPhotos, isEmpty);
+    });
+
+    test('a failed upload stays queued and survives a restart', () async {
+      cloud.connected = true;
+      cloud.failUploads = true;
+      final rx = await saveRxWithPhoto();
+      await c.read(photoSyncProvider.notifier).enqueue(rx);
+      await settle();
+      expect(c.read(photoSyncProvider).pending, 1);
+      expect(c.read(photoSyncProvider).lastError, isNotNull);
+
+      final prefs = c.read(prefsProvider)!;
+      final saved = jsonDecode(prefs.getString('pendingPhotoUploads')!) as List;
+      expect(saved.single['rxId'], rx.id);
+
+      cloud.failUploads = false;
+      await c.read(photoSyncProvider.notifier).run();
+      expect(c.read(photoSyncProvider).pending, 0);
+    });
+
+    test('a photo removed from the prescription before upload is skipped', () async {
+      final rx = await saveRxWithPhoto();
+      await c.read(photoSyncProvider.notifier).enqueue(rx);
+      await settle();
+      await c.read(prescriptionRepositoryProvider).save(rx.copyWith(photoPaths: const []));
+      await settle();
+
+      cloud.connected = true;
+      await c.read(photoSyncProvider.notifier).run();
+      expect(cloud.uploads, isEmpty);
+      expect(c.read(photoSyncProvider).pending, 0);
+    });
+
+    test('demo mode never queues uploads', () async {
+      c.read(sessionProvider.notifier).signOut();
+      await c.read(photoSyncProvider.notifier).enqueue(_rx('RX-0001', photos: [photo.path]).copyWithId('x'));
+      expect(c.read(photoSyncProvider).pending, 0);
+    });
+  });
+
+  group('Drive upload format', () {
+    test('multipart body holds metadata then the image bytes', () {
+      final body = buildMultipartRelated(
+        metadata: {'name': 'a.jpg', 'parents': ['folder1']},
+        bytes: Uint8List.fromList([9, 8, 7]),
+        boundary: 'XYZ',
+      );
+      final text = latin1.decode(body);
+      expect(text, startsWith('--XYZ\r\nContent-Type: application/json'));
+      expect(text, contains('"parents":["folder1"]'));
+      expect(text, contains('Content-Type: image/jpeg\r\n\r\n'));
+      expect(text, endsWith('\r\n--XYZ--'));
+      expect(body.sublist(body.length - 3 - '\r\n--XYZ--'.length, body.length - '\r\n--XYZ--'.length), [9, 8, 7]);
+    });
+
+    test('folder and file names are readable and safe', () {
+      expect(driveCustomerFolderName('Ramesh / Kumar', '9876543210'), 'Ramesh Kumar (9876543210)');
+      expect(driveCustomerFolderName('  ', ''), 'Customer');
+      expect(drivePhotoName('RX-0042', DateTime(2026, 1, 5), 2), 'RX-0042 · 5 Jan 2026 · 2.jpg');
+    });
+
+    test('Drive query values escape quotes', () {
+      expect(driveQueryValue("D'Souza"), r"D\'Souza");
+    });
+  });
+}
+
+Bill _bill(String no) => Bill(
+      id: '',
+      billNo: no,
+      customerId: 'c1',
+      customerName: 'Ramesh Kumar',
+      customerMobile: '9876543210',
+      date: DateTime(2026, 11, 27),
+      items: const [BillItem(name: 'Frame', rate: 1000)],
+    );
+
+Prescription _rx(String no, {List<String> photos = const []}) => Prescription(
+      id: '',
+      rxNo: no,
+      customerId: 'c1',
+      customerName: 'Ramesh Kumar',
+      customerMobile: '9876543210',
+      date: DateTime(2026, 11, 27),
+      right: const EyePower(sph: -1.25),
+      photoPaths: photos,
+    );
+
+extension on Prescription {
+  Prescription copyWithId(String id) => Prescription.fromMap(id, toMap());
+}

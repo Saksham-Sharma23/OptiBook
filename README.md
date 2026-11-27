@@ -1,0 +1,140 @@
+# OptiBook
+
+A mobile app for optical shops that replaces the paper notebook: customers, eye prescriptions, prescription photos and a bill book, saved to the cloud and usable offline.
+
+One app serves many shops. Each shop signs in with Google and sees only its own data. Prescription photos are stored in the **shop owner's own Google Drive**, not on our servers.
+
+---
+
+## Features
+
+| Area | What it does |
+|---|---|
+| **Today** | Today's sales and collection, pending dues, orders ready and in progress, recent bills |
+| **Customers** | Search, add/edit with a duplicate-mobile check, profile with call/WhatsApp, total spent, balance, full history |
+| **Prescriptions** | OD/OS power grid with tap-pickers (SPH, CYL, AXIS, ADD), VA, IPD, doctor or in-shop, photos, reading power, comparison with the last visit |
+| **Bill Book** | Items with suggestions, discount ₹/%, advance and instalments, previous-due warning, order tracking (Ordered → In lab → Ready → Delivered), PDF share/print, WhatsApp messages |
+| **Tools** | Power calculator (transposition, reading power, spherical equivalent), shop details and numbering |
+| **Account** | Google or email sign-in, shop setup, app lock (fingerprint / phone PIN), light/dark theme, demo mode with sample data |
+| **Offline** | Works without internet; data syncs when back online. Bills/Rx made offline get a temporary number (`INV-T-7F3K`) that becomes permanent on reconnect |
+| **Photos** | Uploaded in the background to `OptiBook / Prescriptions / {Customer (mobile)} /` in the owner's Drive, cached on the phone |
+
+---
+
+## Tech stack
+
+| Layer | Choice |
+|---|---|
+| App | Flutter 3.50 (Android first; web later), Riverpod, go_router, `material_ui`, Inter font |
+| Database + login | Firebase Authentication + Cloud Firestore (Spark/free plan), region `asia-south1` (Mumbai) |
+| Photos | Google Drive REST API, `drive.file` scope (the app only sees files it created) |
+| PDF / sharing | `pdf`, `printing`, `share_plus`, `url_launcher` |
+| Device | `image_picker`, `flutter_image_compress`, `local_auth`, `shared_preferences` |
+
+---
+
+## Repository layout
+
+```
+OptiBook/
+├── README.md
+├── docs/                          Planning and design documents
+└── app/                           Flutter project
+    ├── lib/
+    │   ├── core/                  Theme (design tokens, light/dark), motion, router, formatting, optics maths, config
+    │   ├── data/
+    │   │   ├── models/            Customer, Prescription, Bill, ShopSettings (plain Dart, toMap/fromMap)
+    │   │   ├── repositories/      Interfaces + memory (demo) and Firestore implementations
+    │   │   ├── auth/              Google/email sign-in, shop onboarding, auth state
+    │   │   ├── photos/            Google Drive client and upload queue
+    │   │   ├── providers.dart     The one place that chooses demo data vs Firestore
+    │   │   └── background_sync.dart  Finalises offline numbers, uploads queued photos
+    │   ├── features/              Screens: dashboard, customers, prescriptions, billing, calculator, settings, auth, lock
+    │   └── widgets/               Shared UI: page scaffold, grouped lists, power grid, photos, pickers
+    ├── firebase/
+    │   ├── firestore.rules        Security rules (deployed by CLI)
+    │   ├── firestore.indexes.json
+    │   └── rules-test/            Rule tests against the Firestore emulator (Node)
+    ├── test/                      Unit, widget, repository, auth and screenshot tests
+    └── assets/fonts/              Inter (also embedded in PDF bills for the ₹ sign)
+```
+
+**Architecture:** screens → Riverpod providers → repository interfaces → (in-memory demo | Firestore). Screens never call Firebase directly. With no signed-in shop the app runs on demo data; signing in switches it to Firestore for that shop.
+
+**Data layout:** everything lives under `shops/{shopId}/{customers|prescriptions|bills|counters}`, so one rule protects a whole shop. Photos are referenced as `drive:{fileId}` on the prescription.
+
+---
+
+## Getting started
+
+### Prerequisites
+- Flutter 3.50+ (`flutter doctor` clean; Android SDK licences accepted)
+- Java 17+ (for the Firestore emulator)
+- Node.js 20+ and the Firebase CLI: `npm install -g firebase-tools`
+- FlutterFire CLI: `dart pub global activate flutterfire_cli`
+
+### Run the app
+```bash
+cd app
+flutter pub get
+flutter run            # on a connected Android phone or emulator
+```
+No Firebase account is needed to look around: on the sign-in screen choose **Explore with sample data**.
+
+### Connect your own Firebase project
+The repo is configured for the dev project `optibook-4fe9f`. To use another project:
+
+1. In the [Firebase console](https://console.firebase.google.com): create a project; create a **Firestore** database (`asia-south1`, production mode); enable **Google** and **Email/Password** sign-in.
+2. Enable the **Google Drive API** for the project in Google Cloud.
+3. From `app/`:
+   ```bash
+   firebase login
+   flutterfire configure --project=<project-id> --platforms=android,web \
+     --android-package-name=com.optibook.optibook --out=lib/firebase_options_dev.dart
+   firebase apps:android:sha:create <android-app-id> <your-debug-SHA-1> --project <project-id>
+   firebase deploy --only firestore:rules,firestore:indexes --project <project-id>
+   ```
+4. Put the project's **web OAuth client ID** (`client_type 3` in `android/app/google-services.json`) into `googleServerClientId` in [app/lib/core/config.dart](app/lib/core/config.dart), and update [app/.firebaserc](app/.firebaserc).
+
+> A package name + signing key can be registered for Google sign-in in **one** Google Cloud project at a time. When moving projects, delete the Android OAuth client in the old project first.
+
+---
+
+## Testing
+
+```bash
+cd app
+flutter analyze                         # static checks
+flutter test test/*.dart                # unit, widget, repository and auth tests
+
+# Security rules on the Firestore emulator
+firebase emulators:exec --only firestore --project demo-optibook \
+  "npm --prefix firebase/rules-test test"
+
+# Render every screen to PNG for visual review (writes test/screenshots/out/)
+flutter test test/screenshots --update-goldens
+```
+
+Repository tests use `fake_cloud_firestore`; auth tests use a fake auth service; the rule tests run on the real emulator (shop isolation, owner vs staff, deactivated members, invites).
+
+---
+
+## Notes
+
+- **Windows:** `kotlin.incremental=false` is set in `app/android/gradle.properties` because the project and the pub cache are on different drives.
+- **Free tier:** all shops share one project's Spark limits (~50k reads/day). Screens use targeted queries (recent, dues, open orders, today) so the app never downloads every bill. Plan to move to Blaze at around 10 shops.
+- **Privacy:** we hold shops' customer data, so a privacy policy, data export and "delete my shop" are part of go-live. No ads or tracking SDKs.
+
+---
+
+## Documentation
+
+| Document | Covers |
+|---|---|
+| [docs/PROJECT_GUIDE.md](docs/PROJECT_GUIDE.md) | What we're building, features, review of the Optic Tool app |
+| [docs/DEVELOPMENT_PLAN.md](docs/DEVELOPMENT_PLAN.md) | Stack, architecture, all phases with status |
+| [docs/BACKEND_PLAN.md](docs/BACKEND_PLAN.md) | Backend design: data model, rules, Drive photos, Scan Rx, phases B0–B8 |
+| [docs/BACKEND_INTEGRATION.md](docs/BACKEND_INTEGRATION.md) | The repository contract the UI relies on |
+| [docs/LOGIN_AND_DATA_OPTIONS.md](docs/LOGIN_AND_DATA_OPTIONS.md) | Login and storage options considered |
+| [docs/AUDIT_AND_PLAN.md](docs/AUDIT_AND_PLAN.md) | Audit of what's needed to make it sellable |
+| [docs/FEATURE_IDEAS.md](docs/FEATURE_IDEAS.md) | Backlog of ideas after version 1 |

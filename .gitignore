@@ -1,0 +1,53 @@
+# --- Project ---
+.claude/
+docs/
+
+# --- OS / editors ---
+.DS_Store
+*.swp
+.history
+.idea/
+*.iml
+*.ipr
+*.iws
+.vscode/*
+!.vscode/settings.json
+
+# --- Flutter / Dart (app/) ---
+app/.dart_tool/
+app/.flutter-plugins-dependencies
+app/.pub-cache/
+app/.pub/
+app/build/
+app/coverage/
+app/**/doc/api/
+app/migrate_working_dir/
+app/app.*.symbols
+app/app.*.map.json
+
+# --- Android (app/android/) ---
+app/android/.gradle/
+app/android/local.properties
+app/android/app/debug/
+app/android/app/profile/
+app/android/app/release/
+app/android/**/GeneratedPluginRegistrant.java
+app/android/key.properties
+app/android/gradle-wrapper.jar
+app/android/**/gradle-wrapper.jar
+app/android/captures/
+app/android/gradlew
+app/android/gradlew.bat
+app/android/**/.cxx/
+# Never share signing keys: https://flutter.dev/to/reference-keystore
+*.jks
+*.keystore
+
+# --- Tests ---
+app/test/screenshots/failures/
+**/failures/*.png
+
+# --- Firebase CLI / emulator ---
+app/firebase/rules-test/node_modules/
+app/.firebase/
+*.log

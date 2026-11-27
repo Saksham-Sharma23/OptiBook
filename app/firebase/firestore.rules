@@ -1,0 +1,43 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{db}/documents {
+    function signedIn() { return request.auth != null; }
+    function memberDoc(shopId) {
+      return get(/databases/$(db)/documents/shops/$(shopId)/members/$(request.auth.uid));
+    }
+    function member(shopId) {
+      return signedIn()
+        && exists(/databases/$(db)/documents/shops/$(shopId)/members/$(request.auth.uid))
+        && memberDoc(shopId).data.active == true;
+    }
+    function owner(shopId) { return member(shopId) && memberDoc(shopId).data.role == 'owner'; }
+
+    match /users/{uid} {
+      allow read, write: if signedIn() && request.auth.uid == uid;
+    }
+
+    match /shops/{shopId} {
+      allow read: if member(shopId);
+      allow create: if signedIn() && request.resource.data.ownerUid == request.auth.uid;
+      allow update, delete: if owner(shopId);
+
+      match /members/{uid} {
+        allow read: if member(shopId);
+        allow write: if owner(shopId)
+          || (request.auth.uid == uid && request.resource.data.role == 'owner'
+              && get(/databases/$(db)/documents/shops/$(shopId)).data.ownerUid == uid);
+      }
+
+      match /invites/{email} {
+        allow read: if (signedIn() && request.auth.token.email == email) || owner(shopId);
+        allow write: if owner(shopId);
+      }
+
+      // Rules are OR-ed across matches, so this names its collections explicitly.
+      match /{col}/{id} {
+        allow read, create, update: if member(shopId) && col in ['customers', 'prescriptions', 'bills', 'counters'];
+        allow delete: if owner(shopId) && col in ['customers', 'prescriptions', 'bills'];
+      }
+    }
+  }
+}

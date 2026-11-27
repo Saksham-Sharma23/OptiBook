@@ -1,0 +1,169 @@
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
+import 'package:material_ui/material_ui.dart';
+
+import '../../core/motion.dart';
+import '../../core/theme.dart';
+import '../../data/models/shop.dart';
+import '../../data/providers.dart';
+import '../../widgets/common.dart';
+
+class ShopProfileScreen extends ConsumerStatefulWidget {
+  const ShopProfileScreen({super.key});
+
+  @override
+  ConsumerState<ShopProfileScreen> createState() => _ShopProfileScreenState();
+}
+
+class _ShopProfileScreenState extends ConsumerState<ShopProfileScreen> {
+  final _form = GlobalKey<FormState>();
+  final _name = TextEditingController();
+  final _owner = TextEditingController();
+  final _phone = TextEditingController();
+  final _address = TextEditingController();
+  final _gstin = TextEditingController();
+  final _billPrefix = TextEditingController();
+  final _rxPrefix = TextEditingController();
+  final _footer = TextEditingController();
+  List<TextEditingController> _terms = [];
+  ShopSettings? _shop;
+
+  @override
+  void initState() {
+    super.initState();
+    ref.read(settingsRepositoryProvider).get().then((s) {
+      if (!mounted) return;
+      setState(() {
+        _shop = s;
+        _name.text = s.name;
+        _owner.text = s.ownerName;
+        _phone.text = s.phone;
+        _address.text = s.address;
+        _gstin.text = s.gstin;
+        _billPrefix.text = s.billPrefix;
+        _rxPrefix.text = s.rxPrefix;
+        _footer.text = s.footer;
+        _terms = [for (final t in s.terms) TextEditingController(text: t)];
+      });
+    });
+  }
+
+  @override
+  void dispose() {
+    for (final c in [_name, _owner, _phone, _address, _gstin, _billPrefix, _rxPrefix, _footer, ..._terms]) {
+      c.dispose();
+    }
+    super.dispose();
+  }
+
+  Future<void> _save() async {
+    if (!_form.currentState!.validate()) return;
+    await ref.read(settingsRepositoryProvider).save(_shop!.copyWith(
+          name: _name.text.trim(),
+          ownerName: _owner.text.trim(),
+          phone: _phone.text.trim(),
+          address: _address.text.trim(),
+          gstin: _gstin.text.trim().toUpperCase(),
+          billPrefix: _billPrefix.text.trim().toUpperCase(),
+          rxPrefix: _rxPrefix.text.trim().toUpperCase(),
+          footer: _footer.text.trim(),
+          terms: _terms.map((c) => c.text.trim()).where((t) => t.isNotEmpty).toList(),
+        ));
+    if (!mounted) return;
+    Motion.confirm();
+    toast(context, 'Shop details saved');
+    context.pop();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final t = context.tokens;
+    String? required(String? v) => (v == null || v.trim().isEmpty) ? 'This field is required' : null;
+    const gap = SizedBox(height: Space.md);
+
+    return PageScaffold(
+      title: 'Shop details',
+      large: false,
+      bottomBar: BottomActionBar(child: FilledButton(onPressed: _shop == null ? null : _save, child: const Text('Save'))),
+      slivers: [
+        if (_shop == null)
+          const SliverToBoxAdapter(child: Padding(padding: EdgeInsets.all(48), child: Center(child: CircularProgressIndicator(strokeWidth: 2))))
+        else
+          SliverPadding(
+            padding: const EdgeInsets.symmetric(horizontal: Space.page),
+            sliver: SliverToBoxAdapter(
+              child: Form(
+                key: _form,
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    const SectionLabel('Printed on bills', top: 0),
+                    TextFormField(controller: _name, validator: required, decoration: const InputDecoration(labelText: 'Shop name *')),
+                    gap,
+                    TextFormField(controller: _owner, decoration: const InputDecoration(labelText: 'Owner name')),
+                    gap,
+                    TextFormField(controller: _phone, keyboardType: TextInputType.phone, decoration: const InputDecoration(labelText: 'Phone')),
+                    gap,
+                    TextFormField(controller: _address, maxLines: 2, decoration: const InputDecoration(labelText: 'Address')),
+                    gap,
+                    TextFormField(
+                      controller: _gstin,
+                      textCapitalization: TextCapitalization.characters,
+                      decoration: const InputDecoration(labelText: 'GSTIN', helperText: 'Optional'),
+                    ),
+                    gap,
+                    TextFormField(controller: _footer, decoration: const InputDecoration(labelText: 'Closing line', hintText: 'Thank you! Visit again.')),
+                    const SectionLabel('Numbering'),
+                    Row(
+                      children: [
+                        Expanded(
+                          child: TextFormField(
+                            controller: _billPrefix,
+                            validator: required,
+                            textCapitalization: TextCapitalization.characters,
+                            decoration: const InputDecoration(labelText: 'Bill prefix', helperText: 'e.g. INV-0001'),
+                          ),
+                        ),
+                        const SizedBox(width: Space.md),
+                        Expanded(
+                          child: TextFormField(
+                            controller: _rxPrefix,
+                            validator: required,
+                            textCapitalization: TextCapitalization.characters,
+                            decoration: const InputDecoration(labelText: 'Rx prefix', helperText: 'e.g. RX-0001'),
+                          ),
+                        ),
+                      ],
+                    ),
+                    SectionLabel(
+                      'Terms and conditions',
+                      trailing: TextButton(
+                        onPressed: () => setState(() => _terms.add(TextEditingController())),
+                        child: const Text('Add'),
+                      ),
+                    ),
+                    for (var i = 0; i < _terms.length; i++)
+                      Padding(
+                        padding: const EdgeInsets.only(bottom: Space.md),
+                        child: TextField(
+                          controller: _terms[i],
+                          maxLines: null,
+                          decoration: InputDecoration(
+                            labelText: 'Term ${i + 1}',
+                            suffixIcon: IconButton(
+                              tooltip: 'Remove term',
+                              onPressed: () => setState(() => _terms.removeAt(i).dispose()),
+                              icon: Icon(Icons.close_rounded, color: t.textTertiary),
+                            ),
+                          ),
+                        ),
+                      ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+      ],
+    );
+  }
+}
