@@ -121,6 +121,10 @@ class _BillFormScreenState extends ConsumerState<BillFormScreen> {
   }
 
   Future<void> _editItem([int? index]) async {
+    if (index == null && _items.length >= kMaxBillItems) {
+      toast(context, 'A bill can have up to $kMaxBillItems items');
+      return;
+    }
     final item = await showModalBottomSheet<BillItem>(
       context: context,
       isScrollControlled: true,
@@ -131,6 +135,10 @@ class _BillFormScreenState extends ConsumerState<BillFormScreen> {
   }
 
   Future<void> _addPayment() async {
+    if (_payments.length >= kMaxBillPayments) {
+      toast(context, 'A bill can have up to $kMaxBillPayments payments');
+      return;
+    }
     final p = await askPayment(context, suggested: _draft().balance, title: _payments.isEmpty ? 'Advance received' : 'Add payment');
     if (p != null) setState(() => _payments.add(p));
   }
@@ -155,6 +163,10 @@ class _BillFormScreenState extends ConsumerState<BillFormScreen> {
       return;
     }
     final draft = _draft();
+    if (draft.total > kMaxBillTotal) {
+      toast(context, 'The bill total is too large. Check the prices and quantities.');
+      return;
+    }
     if (draft.balance < -0.009) {
       toast(context, 'Payments are more than the bill total. Remove or reduce a payment.');
       return;
@@ -356,7 +368,10 @@ class _BillFormScreenState extends ConsumerState<BillFormScreen> {
                             child: TextField(
                               controller: _discount,
                               keyboardType: const TextInputType.numberWithOptions(decimal: true),
-                              inputFormatters: [FilteringTextInputFormatter.allow(RegExp(r'^\d*\.?\d{0,2}'))],
+                              inputFormatters: [
+                                FilteringTextInputFormatter.allow(RegExp(r'^\d*\.?\d{0,2}')),
+                                LengthLimitingTextInputFormatter(11),
+                              ],
                               style: const TextStyle(fontFeatures: tabular),
                               decoration: InputDecoration(
                                 labelText: 'Discount',
@@ -449,6 +464,7 @@ class _BillFormScreenState extends ConsumerState<BillFormScreen> {
                 TextField(
                   controller: _notes,
                   maxLines: 2,
+                  maxLength: 500,
                   decoration: const InputDecoration(hintText: 'Not printed or shared'),
                 ),
               ],
@@ -586,6 +602,7 @@ class _ItemSheetState extends State<_ItemSheet> {
             TextField(
               controller: _name,
               textCapitalization: TextCapitalization.sentences,
+              inputFormatters: [LengthLimitingTextInputFormatter(100)],
               decoration: const InputDecoration(labelText: 'Item name *', hintText: 'e.g. Titan frame T2040'),
               onChanged: (_) => setState(() {}),
             ),
@@ -605,7 +622,7 @@ class _ItemSheetState extends State<_ItemSheet> {
                   child: TextField(
                     controller: _qty,
                     keyboardType: TextInputType.number,
-                    inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+                    inputFormatters: [FilteringTextInputFormatter.digitsOnly, LengthLimitingTextInputFormatter(4)],
                     style: const TextStyle(fontFeatures: tabular),
                     decoration: const InputDecoration(labelText: 'Qty'),
                   ),
@@ -616,7 +633,10 @@ class _ItemSheetState extends State<_ItemSheet> {
                     controller: _rate,
                     autofocus: widget.initial != null,
                     keyboardType: const TextInputType.numberWithOptions(decimal: true),
-                    inputFormatters: [FilteringTextInputFormatter.allow(RegExp(r'^\d*\.?\d{0,2}'))],
+                    inputFormatters: [
+                      FilteringTextInputFormatter.allow(RegExp(r'^\d*\.?\d{0,2}')),
+                      LengthLimitingTextInputFormatter(11),
+                    ],
                     style: const TextStyle(fontFeatures: tabular),
                     decoration: const InputDecoration(labelText: 'Price per unit *', prefixText: '₹  '),
                     onSubmitted: (_) => _submit(),

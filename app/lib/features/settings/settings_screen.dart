@@ -2,12 +2,15 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../core/secure_window.dart';
 import '../../core/theme.dart';
 import '../../data/auth/auth_controller.dart';
+import '../../data/device_data.dart';
 import '../../data/photos/photo_sync.dart';
 import '../../data/providers.dart';
 import '../lock/app_lock.dart';
 import '../../widgets/common.dart';
+import 'export_data.dart';
 
 /// App-wide theme choice (system / light / dark).
 final themeModeProvider = NotifierProvider<ThemeModeNotifier, ThemeMode>(ThemeModeNotifier.new);
@@ -111,11 +114,6 @@ class SettingsScreen extends ConsumerWidget {
                     onTap: () => context.push('/calculator'),
                   ),
                   GroupRow(
-                    leading: icon(Icons.file_download_outlined),
-                    title: 'Export to Excel',
-                    trailing: Tag('Soon', fg: t.textTertiary, bg: t.surfaceMuted),
-                  ),
-                  GroupRow(
                     leading: icon(Icons.lock_outline_rounded),
                     title: 'App lock',
                     subtitle: 'Fingerprint or phone PIN after 1 minute away',
@@ -127,6 +125,20 @@ class SettingsScreen extends ConsumerWidget {
                           toast(context, 'Set up a screen lock or fingerprint on this phone first.');
                         }
                       },
+                    ),
+                  ),
+                ],
+              ),
+              const SectionLabel('Privacy'),
+              Group(
+                children: [
+                  GroupRow(
+                    leading: icon(Icons.visibility_off_outlined),
+                    title: 'Hide in recent apps',
+                    subtitle: 'Also blocks screenshots',
+                    trailing: Switch(
+                      value: ref.watch(hideInRecentsProvider),
+                      onChanged: (on) => ref.read(hideInRecentsProvider.notifier).set(on),
                     ),
                   ),
                 ],
@@ -143,6 +155,25 @@ class SettingsScreen extends ConsumerWidget {
                 ),
               ),
               const SizedBox(height: Space.md),
+              Group(
+                children: [
+                  GroupRow(
+                    leading: icon(Icons.file_download_outlined),
+                    title: 'Export data',
+                    subtitle: 'Excel file of all customers, prescriptions and bills',
+                    chevron: true,
+                    onTap: () => exportData(context, ref),
+                  ),
+                  GroupRow(
+                    leading: icon(Icons.delete_outline_rounded),
+                    title: 'Trash',
+                    subtitle: 'Deleted records, kept for 30 days',
+                    chevron: true,
+                    onTap: () => context.push('/settings/trash'),
+                  ),
+                ],
+              ),
+              const SizedBox(height: Space.md),
               demo
                   ? const Note(
                       icon: Icons.info_outline_rounded,
@@ -155,23 +186,21 @@ class SettingsScreen extends ConsumerWidget {
                       text: 'Saved to the cloud and available offline. Changes sync automatically when online.',
                     ),
               if (account != null) ...[
-                const SectionLabel('Sign out'),
+                const SectionLabel('Account access'),
                 Group(
                   children: [
                     GroupRow(
                       leading: Icon(Icons.logout_rounded, color: t.danger),
                       title: 'Sign out',
-                      subtitle: 'Your data stays safe in the cloud',
-                      onTap: () async {
-                        final ok = await confirm(
-                          context,
-                          title: 'Sign out?',
-                          message: 'You can sign in again any time with the same account.',
-                          action: 'Sign out',
-                        );
-                        if (!ok) return;
-                        await ref.read(authControllerProvider.notifier).signOut();
-                      },
+                      subtitle: 'Removes this shop’s data from this phone',
+                      onTap: () => _signOut(context, ref),
+                    ),
+                    GroupRow(
+                      leading: Icon(Icons.delete_forever_outlined, color: t.danger),
+                      title: 'Delete shop and account',
+                      subtitle: 'Deletes all of this shop’s data for good',
+                      chevron: true,
+                      onTap: () => context.push('/settings/delete-shop'),
                     ),
                   ],
                 ),
@@ -184,6 +213,29 @@ class SettingsScreen extends ConsumerWidget {
       ],
     );
   }
+}
+
+/// Sign-out wipes this phone, so first make sure nothing is lost: changes still
+/// waiting for the internet, or photos not yet in Google Drive.
+Future<void> _signOut(BuildContext context, WidgetRef ref) async {
+  final synced = await ref.read(deviceDataProvider).allSynced();
+  final photos = ref.read(photoSyncProvider).pending;
+  if (!context.mounted) return;
+  final warnings = [
+    if (!synced) 'Some changes haven’t reached the cloud yet.',
+    if (photos > 0) '$photos prescription photo${photos == 1 ? ' hasn’t' : 's haven’t'} been backed up to Google Drive.',
+  ];
+  final ok = await confirm(
+    context,
+    title: warnings.isEmpty ? 'Sign out?' : 'Sign out and lose changes?',
+    message: warnings.isEmpty
+        ? 'This shop’s data is removed from this phone. It stays safe in the cloud, and you can sign in again any time.'
+        : '${warnings.join(' ')} Signing out now deletes them from this phone. Connect to the internet and wait a '
+            'moment to keep them.',
+    action: warnings.isEmpty ? 'Sign out' : 'Sign out anyway',
+  );
+  if (!ok) return;
+  await ref.read(authControllerProvider.notifier).signOut();
 }
 
 /// Google Drive connection and upload status.

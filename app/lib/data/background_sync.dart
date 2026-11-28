@@ -9,6 +9,8 @@ import 'providers.dart';
 
 /// Finishes work saved while offline: permanent bill/Rx numbers and photo uploads.
 /// Runs on sign-in, when the app comes back to the foreground, and every 2 minutes.
+/// Once per session it also adds search keywords to records saved by older
+/// versions and removes what has been in the Trash for more than 30 days.
 class BackgroundSync extends ConsumerStatefulWidget {
   const BackgroundSync({super.key, required this.child});
   final Widget child;
@@ -20,6 +22,9 @@ class BackgroundSync extends ConsumerStatefulWidget {
 class _BackgroundSyncState extends ConsumerState<BackgroundSync> with WidgetsBindingObserver {
   Timer? _timer;
   bool _running = false;
+
+  /// Housekeeping done for this shop session (keywords upgrade, Trash cleanup).
+  Object? _tidied;
 
   @override
   void initState() {
@@ -47,11 +52,27 @@ class _BackgroundSyncState extends ConsumerState<BackgroundSync> with WidgetsBin
       await ref.read(billRepositoryProvider).finalizePendingNumbers();
       await ref.read(prescriptionRepositoryProvider).finalizePendingNumbers();
       await ref.read(photoSyncProvider.notifier).run();
+      await _tidy();
     } catch (_) {
       // Offline or not permitted yet: try again next time.
     } finally {
       _running = false;
     }
+  }
+
+  Future<void> _tidy() async {
+    final session = (ref.read(authControllerProvider) as SignedIn).session;
+    if (_tidied == session) return;
+    for (final upgrade in [
+      ref.read(customerRepositoryProvider).upgradeOldRecords,
+      ref.read(prescriptionRepositoryProvider).upgradeOldRecords,
+      ref.read(billRepositoryProvider).upgradeOldRecords,
+    ]) {
+      // Each call upgrades one batch; a shop with thousands of old records takes a few.
+      for (var i = 0; i < 20 && await upgrade() > 0; i++) {}
+    }
+    await ref.read(trashRepositoryProvider).purgeExpired();
+    _tidied = session;
   }
 
   @override

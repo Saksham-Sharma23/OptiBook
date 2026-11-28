@@ -1,3 +1,4 @@
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
@@ -79,6 +80,14 @@ class _ShopProfileScreenState extends ConsumerState<ShopProfileScreen> {
   Widget build(BuildContext context) {
     final t = context.tokens;
     String? required(String? v) => (v == null || v.trim().isEmpty) ? 'This field is required' : null;
+    // Same rules as firebase/firestore.rules (settingsOk), so a save is never rejected later.
+    String? prefix(String? v) => required(v) ??
+        (RegExp(r'^[A-Z0-9]{1,8}$').hasMatch(v!.trim().toUpperCase()) ? null : 'Letters and numbers only, up to 8');
+    String? gstin(String? v) {
+      final g = (v ?? '').trim().toUpperCase();
+      return g.isEmpty || RegExp(r'^[0-9A-Z]{15}$').hasMatch(g) ? null : 'A GSTIN has 15 letters and numbers';
+    }
+    List<TextInputFormatter> max(int n) => [LengthLimitingTextInputFormatter(n)];
     const gap = SizedBox(height: Space.md);
 
     return PageScaffold(
@@ -98,28 +107,31 @@ class _ShopProfileScreenState extends ConsumerState<ShopProfileScreen> {
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
                     const SectionLabel('Printed on bills', top: 0),
-                    TextFormField(controller: _name, validator: required, decoration: const InputDecoration(labelText: 'Shop name *')),
+                    TextFormField(controller: _name, validator: required, inputFormatters: max(100), decoration: const InputDecoration(labelText: 'Shop name *')),
                     gap,
-                    TextFormField(controller: _owner, decoration: const InputDecoration(labelText: 'Owner name')),
+                    TextFormField(controller: _owner, inputFormatters: max(100), decoration: const InputDecoration(labelText: 'Owner name')),
                     gap,
-                    TextFormField(controller: _phone, keyboardType: TextInputType.phone, decoration: const InputDecoration(labelText: 'Phone')),
+                    TextFormField(controller: _phone, keyboardType: TextInputType.phone, inputFormatters: max(15), decoration: const InputDecoration(labelText: 'Phone')),
                     gap,
-                    TextFormField(controller: _address, maxLines: 2, decoration: const InputDecoration(labelText: 'Address')),
+                    TextFormField(controller: _address, maxLines: 2, inputFormatters: max(500), decoration: const InputDecoration(labelText: 'Address')),
                     gap,
                     TextFormField(
                       controller: _gstin,
                       textCapitalization: TextCapitalization.characters,
+                      inputFormatters: max(15),
+                      validator: gstin,
                       decoration: const InputDecoration(labelText: 'GSTIN', helperText: 'Optional'),
                     ),
                     gap,
-                    TextFormField(controller: _footer, decoration: const InputDecoration(labelText: 'Closing line', hintText: 'Thank you! Visit again.')),
+                    TextFormField(controller: _footer, inputFormatters: max(200), decoration: const InputDecoration(labelText: 'Closing line', hintText: 'Thank you! Visit again.')),
                     const SectionLabel('Numbering'),
                     Row(
                       children: [
                         Expanded(
                           child: TextFormField(
                             controller: _billPrefix,
-                            validator: required,
+                            validator: prefix,
+                            inputFormatters: max(8),
                             textCapitalization: TextCapitalization.characters,
                             decoration: const InputDecoration(labelText: 'Bill prefix', helperText: 'e.g. INV-0001'),
                           ),
@@ -128,7 +140,8 @@ class _ShopProfileScreenState extends ConsumerState<ShopProfileScreen> {
                         Expanded(
                           child: TextFormField(
                             controller: _rxPrefix,
-                            validator: required,
+                            validator: prefix,
+                            inputFormatters: max(8),
                             textCapitalization: TextCapitalization.characters,
                             decoration: const InputDecoration(labelText: 'Rx prefix', helperText: 'e.g. RX-0001'),
                           ),
@@ -138,7 +151,7 @@ class _ShopProfileScreenState extends ConsumerState<ShopProfileScreen> {
                     SectionLabel(
                       'Terms and conditions',
                       trailing: TextButton(
-                        onPressed: () => setState(() => _terms.add(TextEditingController())),
+                        onPressed: _terms.length >= 10 ? null : () => setState(() => _terms.add(TextEditingController())),
                         child: const Text('Add'),
                       ),
                     ),
@@ -148,6 +161,7 @@ class _ShopProfileScreenState extends ConsumerState<ShopProfileScreen> {
                         child: TextField(
                           controller: _terms[i],
                           maxLines: null,
+                          inputFormatters: max(300),
                           decoration: InputDecoration(
                             labelText: 'Term ${i + 1}',
                             suffixIcon: IconButton(

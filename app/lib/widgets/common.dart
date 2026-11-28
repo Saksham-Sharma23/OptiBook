@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -388,6 +390,56 @@ class AsyncSliver<T> extends StatelessWidget {
   }
 }
 
+/// Keeps showing the last loaded list while the next page or a new search loads,
+/// so "Show more" and typing don't flash a spinner over the whole list.
+class StickyValue<T> {
+  T? _last;
+
+  AsyncValue<T> keep(AsyncValue<T> v) {
+    if (v.hasValue) {
+      _last = v.value;
+      return v;
+    }
+    final last = _last;
+    return v.isLoading && last != null ? AsyncValue.data(last) : v;
+  }
+
+  void reset() => _last = null;
+}
+
+/// Runs an action once typing pauses (searches query the server, so not on every key).
+class Debouncer {
+  Debouncer([this.delay = const Duration(milliseconds: 300)]);
+  final Duration delay;
+  Timer? _timer;
+
+  void call(VoidCallback action) {
+    _timer?.cancel();
+    _timer = Timer(delay, action);
+  }
+
+  void dispose() => _timer?.cancel();
+}
+
+/// "Show more" at the end of a paged list.
+class ShowMoreButton extends StatelessWidget {
+  const ShowMoreButton({super.key, required this.onPressed, this.label = 'Show more'});
+  final VoidCallback onPressed;
+  final String label;
+
+  @override
+  Widget build(BuildContext context) => Padding(
+        padding: const EdgeInsets.only(top: Space.md),
+        child: Center(
+          child: TextButton.icon(
+            onPressed: onPressed,
+            icon: const Icon(Icons.expand_more_rounded, size: 20),
+            label: Text(label),
+          ),
+        ),
+      );
+}
+
 class SearchField extends StatelessWidget {
   const SearchField({super.key, required this.hint, required this.onChanged});
   final String hint;
@@ -582,8 +634,13 @@ Future<bool> confirm(BuildContext context, {required String title, required Stri
   return ok ?? false;
 }
 
-void toast(BuildContext context, String message) {
+/// A short message at the bottom. With [actionLabel], e.g. "Undo", it stays a little longer.
+void toast(BuildContext context, String message, {String? actionLabel, VoidCallback? onAction}) {
   ScaffoldMessenger.of(context)
     ..hideCurrentSnackBar()
-    ..showSnackBar(SnackBar(content: Text(message), duration: const Duration(seconds: 3)));
+    ..showSnackBar(SnackBar(
+      content: Text(message),
+      duration: Duration(seconds: actionLabel == null ? 3 : 5),
+      action: actionLabel == null ? null : SnackBarAction(label: actionLabel, onPressed: onAction ?? () {}),
+    ));
 }

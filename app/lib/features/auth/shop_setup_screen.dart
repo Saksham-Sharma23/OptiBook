@@ -85,6 +85,7 @@ class _ShopSetupScreenState extends ConsumerState<ShopSetupScreen> {
                   autofocus: true,
                   textCapitalization: TextCapitalization.words,
                   textInputAction: TextInputAction.next,
+                  inputFormatters: [LengthLimitingTextInputFormatter(100)],
                   decoration: const InputDecoration(labelText: 'Shop name *', hintText: 'e.g. Drishti Opticals'),
                   validator: (v) => (v == null || v.trim().length < 2) ? 'Enter your shop’s name' : null,
                 ),
@@ -101,6 +102,7 @@ class _ShopSetupScreenState extends ConsumerState<ShopSetupScreen> {
                 TextFormField(
                   controller: _address,
                   maxLines: 2,
+                  inputFormatters: [LengthLimitingTextInputFormatter(500)],
                   textCapitalization: TextCapitalization.sentences,
                   decoration: const InputDecoration(labelText: 'Address'),
                 ),

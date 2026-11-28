@@ -1,23 +1,30 @@
+import 'dart:developer' as dev;
+
 import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:firebase_app_check/firebase_app_check.dart';
 import 'package:firebase_core/firebase_core.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'core/config.dart';
+import 'core/flavor.dart';
 import 'core/router.dart';
+import 'core/secure_window.dart';
 import 'core/theme.dart';
 import 'data/background_sync.dart';
 import 'data/prefs.dart';
 import 'features/lock/app_lock.dart';
 import 'features/settings/settings_screen.dart' show themeModeProvider;
-import 'firebase_options_dev.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
-  // Dev project (optibook-4fe9f). A prod flavor with its own options is added at go-live.
-  await Firebase.initializeApp(options: DefaultFirebaseOptions.currentPlatform);
+  // dev → optibook-4fe9f, prod → optibook-prod (chosen by --flavor; see core/flavor.dart).
+  await Firebase.initializeApp(options: Flavor.current.firebaseOptions);
+  await _activateAppCheck();
   // Keep a full offline copy on the device: the app works without internet and
-  // syncs when back online. One shop's data is small, so no cache size limit.
+  // syncs when back online. It is wiped on sign-out (see DeviceData.wipe).
   FirebaseFirestore.instance.settings = const Settings(
     persistenceEnabled: true,
     cacheSizeBytes: Settings.CACHE_SIZE_UNLIMITED,
@@ -29,11 +36,32 @@ Future<void> main() async {
   ));
 }
 
+/// App Check proves requests come from the genuine OptiBook app, so a script holding the
+/// public API key is refused once enforcement is switched on in the console.
+/// The app is shared as an APK (not on Google Play), so it uses a registered debug token;
+/// build with `--dart-define=APP_CHECK=play` to use Play Integrity after publishing.
+Future<void> _activateAppCheck() async {
+  if (kIsWeb && AppConfig.recaptchaSiteKey.isEmpty) return;
+  final token = AppConfig.appCheckDebugToken;
+  try {
+    await FirebaseAppCheck.instance.activate(
+      providerAndroid: AppConfig.appCheckMode == 'play'
+          ? const AndroidPlayIntegrityProvider()
+          : AndroidDebugProvider(debugToken: token.isEmpty ? null : token),
+      providerWeb: kIsWeb ? ReCaptchaV3Provider(AppConfig.recaptchaSiteKey) : null,
+    );
+  } catch (e) {
+    // Never block start-up; until enforcement is on, requests still succeed without a token.
+    dev.log('App Check could not start', error: e, name: 'optibook');
+  }
+}
+
 class OptiBookApp extends ConsumerWidget {
   const OptiBookApp({super.key});
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    ref.watch(hideInRecentsProvider); // applies the saved "hide in recent apps" choice
     return MaterialApp.router(
       title: 'OptiBook',
       debugShowCheckedModeBanner: false,

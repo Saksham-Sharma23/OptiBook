@@ -8,6 +8,9 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:optibook/data/auth/auth_controller.dart';
 import 'package:optibook/data/auth/auth_service.dart';
+import 'package:optibook/data/providers.dart';
+import 'package:optibook/data/repositories/memory_repositories.dart';
+import 'package:optibook/data/session.dart';
 
 import '../support/test_app.dart';
 import 'package:optibook/features/settings/settings_screen.dart' show themeModeProvider, ThemeModeNotifier;
@@ -29,11 +32,14 @@ void main() {
   setUpAll(_loadFonts);
 
   Future<void> shoot(WidgetTester tester, String name, String route,
-      {bool dark = false, AuthStage stage = const DemoMode(), Future<void> Function()? act}) async {
+      {bool dark = false, AuthStage stage = const DemoMode(), MemoryDatabase? data, Future<void> Function()? act}) async {
     final router = await pumpOptiBook(
       tester,
       stage: stage,
-      overrides: [if (dark) themeModeProvider.overrideWith(_Dark.new)],
+      overrides: [
+        if (dark) themeModeProvider.overrideWith(_Dark.new),
+        if (data != null) memoryDatabaseProvider.overrideWithValue(data),
+      ],
     );
     router.go(route);
     // Fixed frames instead of pumpAndSettle: cursors/spinners animate forever.
@@ -62,6 +68,18 @@ void main() {
   testWidgets('login', (t) => shoot(t, '15_login', '/', stage: const SignedOut()));
   testWidgets('shop setup', (t) => shoot(t, '16_shop_setup', '/',
       stage: const NeedsShop(AuthUser(uid: 'u1', email: 'owner@example.com', name: 'Owner'))));
+  testWidgets('trash', (t) async {
+    final db = MemoryDatabase();
+    seedDemoData(db);
+    await t.runAsync(() async {
+      await MemoryCustomerRepository(db).delete('c0');
+      await MemoryBillRepository(db).delete('b4');
+    });
+    await shoot(t, '17_trash', '/settings/trash', data: db);
+  });
+  testWidgets('delete shop', (t) => shoot(t, '18_delete_shop', '/settings/delete-shop',
+      stage: const SignedIn(AuthUser(uid: 'u1', email: 'owner@example.com', name: 'Owner'),
+          ShopSession(shopId: 's1', uid: 'u1'))));
   testWidgets('today dark', (t) => shoot(t, '13_today_dark', '/', dark: true));
   testWidgets('bill dark', (t) => shoot(t, '14_bill_dark', '/bills/b2', dark: true));
 }

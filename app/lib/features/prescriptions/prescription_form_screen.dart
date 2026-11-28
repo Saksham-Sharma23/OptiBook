@@ -219,6 +219,7 @@ class _PrescriptionFormScreenState extends ConsumerState<PrescriptionFormScreen>
                           child: TextField(
                             controller: _doctor,
                             textCapitalization: TextCapitalization.words,
+                            inputFormatters: [LengthLimitingTextInputFormatter(100)],
                             decoration: const InputDecoration(labelText: 'Doctor’s name'),
                           ),
                         )
@@ -237,9 +238,9 @@ class _PrescriptionFormScreenState extends ConsumerState<PrescriptionFormScreen>
                 const SizedBox(height: Space.md),
                 Row(
                   children: [
-                    Expanded(child: TextField(controller: _vaR, decoration: const InputDecoration(labelText: 'Vision, right', hintText: '6/6'))),
+                    Expanded(child: TextField(controller: _vaR, inputFormatters: [LengthLimitingTextInputFormatter(20)], decoration: const InputDecoration(labelText: 'Vision, right', hintText: '6/6'))),
                     const SizedBox(width: Space.md),
-                    Expanded(child: TextField(controller: _vaL, decoration: const InputDecoration(labelText: 'Vision, left', hintText: '6/6'))),
+                    Expanded(child: TextField(controller: _vaL, inputFormatters: [LengthLimitingTextInputFormatter(20)], decoration: const InputDecoration(labelText: 'Vision, left', hintText: '6/6'))),
                   ],
                 ),
                 const SizedBox(height: Space.md),
@@ -270,6 +271,7 @@ class _PrescriptionFormScreenState extends ConsumerState<PrescriptionFormScreen>
                 TextField(
                   controller: _checkedBy,
                   textCapitalization: TextCapitalization.words,
+                  inputFormatters: [LengthLimitingTextInputFormatter(100)],
                   decoration: const InputDecoration(labelText: 'Checked by'),
                 ),
                 const SectionLabel('Prescription photo'),
@@ -278,6 +280,7 @@ class _PrescriptionFormScreenState extends ConsumerState<PrescriptionFormScreen>
                 TextField(
                   controller: _remarks,
                   maxLines: 2,
+                  maxLength: 500,
                   textCapitalization: TextCapitalization.sentences,
                   decoration: const InputDecoration(labelText: 'Remarks', helperText: 'Shown on the prescription, e.g. blue-cut, constant use'),
                 ),
@@ -285,6 +288,7 @@ class _PrescriptionFormScreenState extends ConsumerState<PrescriptionFormScreen>
                 TextField(
                   controller: _notes,
                   maxLines: 2,
+                  maxLength: 500,
                   textCapitalization: TextCapitalization.sentences,
                   decoration: const InputDecoration(labelText: 'Private notes', helperText: 'Never printed or shared'),
                 ),

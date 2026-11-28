@@ -1,3 +1,10 @@
+import '../search.dart';
+
+/// Search keywords of a bill or prescription: the customer's name and mobile, and its number.
+/// Also used to patch copies when a customer is renamed or a number becomes permanent.
+List<String> billKeywords(String customerName, String customerMobile, String number) =>
+    searchKeywords(names: [customerName], mobiles: [customerMobile], numbers: [number]);
+
 /// Numbers given while offline look like `INV-T-7F3K` until the real one is assigned.
 final _temporaryNumber = RegExp(r'-T-[A-Z0-9]{4}$');
 bool isTemporaryNumber(String number) => _temporaryNumber.hasMatch(number);
@@ -5,6 +12,12 @@ bool isTemporaryNumber(String number) => _temporaryNumber.hasMatch(number);
 /// `yyyy-MM-dd` key used to query bills by day.
 String dayKey(DateTime d) =>
     '${d.year.toString().padLeft(4, '0')}-${d.month.toString().padLeft(2, '0')}-${d.day.toString().padLeft(2, '0')}';
+
+/// Limits enforced by the security rules (firebase/firestore.rules, billOk); the
+/// forms check them first so a save is never silently rejected.
+const kMaxBillItems = 100;
+const kMaxBillPayments = 50;
+const kMaxBillTotal = 100000000.0;
 
 enum ItemCategory {
   frame('Frame'),
@@ -132,13 +145,10 @@ class Bill {
   double get balance => total - paid;
   bool get hasDue => balance > 0.009;
 
-  bool matches(String query) {
-    final q = query.trim().toLowerCase();
-    if (q.isEmpty) return true;
-    return customerName.toLowerCase().contains(q) ||
-        customerMobile.contains(q) ||
-        billNo.toLowerCase().contains(q);
-  }
+  /// Words this bill can be found by (see search.dart).
+  List<String> get keywords => billKeywords(customerName, customerMobile, billNo);
+
+  bool matches(String query) => keywordsMatch(keywords, query);
 
   Bill copyWith({
     String? customerId,
@@ -195,6 +205,7 @@ class Bill {
         'hasDue': hasDue,
         'dateDay': dayKey(date),
         'paymentDays': payments.map((p) => dayKey(p.date)).toSet().toList(),
+        'keywords': keywords,
       };
 
   /// Created on [day] or received a payment on [day].

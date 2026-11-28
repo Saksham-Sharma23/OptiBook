@@ -33,16 +33,20 @@ class _CustomerDetail extends ConsumerWidget {
   const _CustomerDetail({required this.customer});
   final Customer customer;
 
-  Future<void> _delete(BuildContext context, WidgetRef ref) async {
+  Future<void> _delete(BuildContext context, WidgetRef ref, {required int rxCount, required int billCount}) async {
+    String n(int count, String what) => '$count $what${count == 1 ? '' : 's'}';
+    final along = [if (rxCount > 0) n(rxCount, 'prescription'), if (billCount > 0) n(billCount, 'bill')];
     final ok = await confirm(
       context,
       title: 'Delete ${customer.name}?',
-      message: 'Their prescriptions and bills will also be deleted. This cannot be undone.',
+      message: '${along.isEmpty ? '' : 'Their ${along.join(' and ')} go too. '}'
+          'You can restore them from Trash in Settings for 30 days.',
     );
     if (!ok) return;
+    final trash = ref.read(trashRepositoryProvider);
     await ref.read(customerRepositoryProvider).delete(customer.id);
     if (context.mounted) {
-      toast(context, 'Customer deleted');
+      toast(context, 'Moved to Trash', actionLabel: 'Undo', onAction: () => trash.restore(customer.id));
       context.pop();
     }
   }
@@ -69,7 +73,7 @@ class _CustomerDetail extends ConsumerWidget {
         PopupMenuButton<String>(
           tooltip: 'More',
           onSelected: (v) {
-            if (v == 'delete') _delete(context, ref);
+            if (v == 'delete') _delete(context, ref, rxCount: rxs.length, billCount: bills.length);
           },
           itemBuilder: (_) => [
             PopupMenuItem(value: 'delete', child: Text('Delete customer', style: TextStyle(color: t.danger))),

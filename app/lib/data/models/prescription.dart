@@ -1,4 +1,5 @@
-import 'bill.dart' show isTemporaryNumber;
+import '../search.dart';
+import 'bill.dart' show billKeywords, isTemporaryNumber;
 
 /// Power values for one eye. Null means "not entered".
 class EyePower {
@@ -105,13 +106,10 @@ class Prescription {
   /// Photos still only on the phone that took them (not yet in Google Drive).
   List<String> get localPhotos => photoPaths.where((p) => !p.startsWith('drive:') && !p.startsWith('http')).toList();
 
-  bool matches(String query) {
-    final q = query.trim().toLowerCase();
-    if (q.isEmpty) return true;
-    return customerName.toLowerCase().contains(q) ||
-        customerMobile.contains(q) ||
-        rxNo.toLowerCase().contains(q);
-  }
+  /// Words this prescription can be found by (see search.dart).
+  List<String> get keywords => billKeywords(customerName, customerMobile, rxNo);
+
+  bool matches(String query) => keywordsMatch(keywords, query);
 
   Prescription copyWith({
     String? customerId,
@@ -168,6 +166,7 @@ class Prescription {
         'remarks': remarks,
         'notes': notes,
         'photoPaths': photoPaths,
+        'keywords': keywords,
       };
 
   factory Prescription.fromMap(String id, Map<String, dynamic> m) => Prescription(

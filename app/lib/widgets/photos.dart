@@ -107,7 +107,14 @@ class PhotoStrip extends ConsumerStatefulWidget {
 class _PhotoStripState extends ConsumerState<PhotoStrip> {
   bool _busy = false;
 
+  /// Matches the security rules' limit on photoPaths.
+  static const _maxPhotos = 20;
+
   Future<void> _add(ImageSource source) async {
+    if (widget.paths.length >= _maxPhotos) {
+      toast(context, 'Up to $_maxPhotos photos per prescription');
+      return;
+    }
     final picked = await ImagePicker().pickImage(source: source, imageQuality: 90);
     if (picked == null) return;
     setState(() => _busy = true);

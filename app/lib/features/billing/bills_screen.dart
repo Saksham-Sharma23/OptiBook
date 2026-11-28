@@ -7,6 +7,8 @@ import '../../core/motion.dart';
 import '../../core/theme.dart';
 import '../../data/models/bill.dart';
 import '../../data/providers.dart';
+import '../../data/repositories/repositories.dart' show kPageSize;
+import '../../data/search.dart';
 import '../../widgets/common.dart';
 
 enum BillFilter {
@@ -38,23 +40,44 @@ class BillsScreen extends ConsumerStatefulWidget {
 
 class _BillsScreenState extends ConsumerState<BillsScreen> {
   late BillFilter _filter = widget.initialFilter;
+  final _debounce = Debouncer();
+  final _sticky = StickyValue<List<Bill>>();
   String _query = '';
+  int _limit = kPageSize;
 
   @override
   void didUpdateWidget(covariant BillsScreen oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (oldWidget.initialFilter != widget.initialFilter) _filter = widget.initialFilter;
+    if (oldWidget.initialFilter != widget.initialFilter) _setFilter(widget.initialFilter);
+  }
+
+  @override
+  void dispose() {
+    _debounce.dispose();
+    super.dispose();
+  }
+
+  void _setFilter(BillFilter f) {
+    _filter = f;
+    _limit = kPageSize;
+    _sticky.reset(); // don't show the previous filter's bills while this one loads
   }
 
   @override
   Widget build(BuildContext context) {
     final t = context.tokens;
+    final searching = searchToken(_query) != null;
     // Each filter reads its own targeted query instead of loading every bill.
-    final bills = switch (_filter) {
-      BillFilter.due => ref.watch(dueBillsProvider),
-      BillFilter.inProgress || BillFilter.ready => ref.watch(openOrdersProvider),
-      BillFilter.all || BillFilter.delivered => ref.watch(recentBillsProvider),
-    };
+    // Dues and open orders come whole (they stay short); the rest are paged.
+    final paged = !searching && (_filter == BillFilter.all || _filter == BillFilter.delivered);
+    final bills = _sticky.keep(searching
+        ? ref.watch(billSearchProvider(_query))
+        : switch (_filter) {
+            BillFilter.due => ref.watch(dueBillsProvider),
+            BillFilter.inProgress || BillFilter.ready => ref.watch(openOrdersProvider),
+            BillFilter.all => ref.watch(recentBillsProvider((limit: _limit, status: null))),
+            BillFilter.delivered => ref.watch(recentBillsProvider((limit: _limit, status: OrderStatus.delivered))),
+          });
     return PageScaffold(
       title: 'Bill Book',
       fab: FloatingActionButton.extended(
@@ -64,21 +87,29 @@ class _BillsScreenState extends ConsumerState<BillsScreen> {
         label: const Text('New bill'),
       ),
       slivers: [
-        PagePad(bottom: Space.md, child: SearchField(hint: 'Name, mobile or bill number', onChanged: (v) => setState(() => _query = v))),
+        PagePad(
+          bottom: Space.md,
+          child: SearchField(
+            hint: 'Name, mobile or bill number',
+            onChanged: (v) => _debounce(() => setState(() => _query = v)),
+          ),
+        ),
         SliverToBoxAdapter(
           child: FilterBar<BillFilter>(
             values: BillFilter.values,
             selected: _filter,
             label: (f) => f.label,
-            onSelected: (f) => setState(() => _filter = f),
+            onSelected: (f) => setState(() => _setFilter(f)),
           ),
         ),
         AsyncSliver(
           value: bills,
           builder: (list) {
-            final shown = list.where((b) => _filter.test(b) && b.matches(_query)).toList();
+            final shown = list.where(_filter.test).toList();
             final due = shown.where((b) => b.hasDue).fold(0.0, (s, b) => s + b.balance);
             final total = shown.fold(0.0, (s, b) => s + b.total);
+            final more = paged && list.length >= _limit;
+            final count = '${more ? 'Latest ' : ''}${shown.length} bill${shown.length == 1 ? '' : 's'}';
             return SliverPadding(
               padding: const EdgeInsets.fromLTRB(Space.page, Space.lg, Space.page, 0),
               sliver: SliverToBoxAdapter(
@@ -91,8 +122,12 @@ class _BillsScreenState extends ConsumerState<BillsScreen> {
                           key: ValueKey('empty-$_filter'),
                           child: EmptyState(
                             icon: Icons.receipt_long_outlined,
-                            title: list.isEmpty ? 'No bills yet' : 'Nothing here',
-                            message: list.isEmpty ? 'Tap “New bill” to create your first bill.' : 'No bills match this filter.',
+                            title: searching ? 'No match' : (list.isEmpty && _filter == BillFilter.all ? 'No bills yet' : 'Nothing here'),
+                            message: searching
+                                ? 'No bill matches “${_query.trim()}”. Try a name, mobile number or bill number.'
+                                : list.isEmpty && _filter == BillFilter.all
+                                    ? 'Tap “New bill” to create your first bill.'
+                                    : 'No bills match this filter.',
                           ),
                         )
                       : Column(
@@ -103,7 +138,7 @@ class _BillsScreenState extends ConsumerState<BillsScreen> {
                               padding: const EdgeInsets.only(left: Space.xs, bottom: Space.sm),
                               child: Text.rich(
                                 TextSpan(children: [
-                                  TextSpan(text: '${shown.length} bill${shown.length == 1 ? '' : 's'}  ·  ${money(total)}'),
+                                  TextSpan(text: '$count  ·  ${money(total)}'),
                                   if (due > 0) ...[
                                     const TextSpan(text: '  ·  '),
                                     TextSpan(text: '${money(due)} due', style: TextStyle(color: t.danger, fontWeight: FontWeight.w600)),
@@ -113,6 +148,7 @@ class _BillsScreenState extends ConsumerState<BillsScreen> {
                               ),
                             ),
                             Group(children: [for (final b in shown) BillRow(bill: b)]),
+                            if (more) ShowMoreButton(onPressed: () => setState(() => _limit += kPageSize)),
                           ],
                         ),
                 ),

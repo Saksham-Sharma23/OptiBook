@@ -1,42 +1,336 @@
 rules_version = '2';
+
+// OptiBook security rules, v2.
+//
+// Data layout: users/{uid} and shops/{shopId}/{members|invites|counters|customers|prescriptions|bills|trash}/{id}.
+// Every write is validated: allowed keys, types, sizes and audit stamps. Anything not matched below is denied.
+// Lists can only be size-checked (rules cannot loop), so the 1 MiB document cap bounds their contents.
+// Tests: firebase/rules-test/rules.test.mjs (run on the emulator, see BACKEND_INTEGRATION.md).
+
 service cloud.firestore {
   match /databases/{db}/documents {
+
+    // ------------------------------------------------------------------ who is asking
+
     function signedIn() { return request.auth != null; }
-    function memberDoc(shopId) {
-      return get(/databases/$(db)/documents/shops/$(shopId)/members/$(request.auth.uid));
-    }
+    function uid() { return request.auth.uid; }
+    // Google sign-in is always verified; email/password accounts must confirm their address.
+    function verified() { return signedIn() && request.auth.token.email_verified == true; }
+
+    function shopPath(shopId) { return /databases/$(db)/documents/shops/$(shopId); }
+    function memberPath(shopId, u) { return /databases/$(db)/documents/shops/$(shopId)/members/$(u); }
+    function userPath(u) { return /databases/$(db)/documents/users/$(u); }
+    function recordPath(shopId, collection, id) { return /databases/$(db)/documents/shops/$(shopId)/$(collection)/$(id); }
+    function trashPath(shopId, id) { return /databases/$(db)/documents/shops/$(shopId)/trash/$(id); }
+
     function member(shopId) {
       return signedIn()
-        && exists(/databases/$(db)/documents/shops/$(shopId)/members/$(request.auth.uid))
-        && memberDoc(shopId).data.active == true;
+        && exists(memberPath(shopId, uid()))
+        && get(memberPath(shopId, uid())).data.active == true;
     }
-    function owner(shopId) { return member(shopId) && memberDoc(shopId).data.role == 'owner'; }
+    function owner(shopId) {
+      return member(shopId) && get(memberPath(shopId, uid())).data.role == 'owner';
+    }
+    // The state once this batch commits: lets shop setup create the shop, owner and counters atomically.
+    function ownerAfter(shopId) {
+      return signedIn()
+        && existsAfter(memberPath(shopId, uid()))
+        && getAfter(memberPath(shopId, uid())).data.role == 'owner'
+        && getAfter(memberPath(shopId, uid())).data.active == true
+        && getAfter(shopPath(shopId)).data.ownerUid == uid();
+    }
 
-    match /users/{uid} {
-      allow read, write: if signedIn() && request.auth.uid == uid;
+    // ------------------------------------------------------------------ field checks
+    // Each takes the map [d] and key [k]; "opt" variants also accept a missing key.
+
+    function isStr(d, k, max) { return d[k] is string && d[k].size() <= max; }
+    function optStr(d, k, max) { return !(k in d) || isStr(d, k, max); }
+    function optStrOrNull(d, k, max) { return !(k in d) || d[k] == null || isStr(d, k, max); }
+    function optBool(d, k) { return !(k in d) || d[k] is bool; }
+    function optList(d, k, max) { return !(k in d) || (d[k] is list && d[k].size() <= max); }
+    function optTime(d, k) { return !(k in d) || d[k] == null || d[k] is timestamp; }
+    function optNum(d, k, lo, hi) { return !(k in d) || d[k] == null || (d[k] is number && d[k] >= lo && d[k] <= hi); }
+    function optIn(d, k, values) { return !(k in d) || d[k] in values; }
+
+    // ------------------------------------------------------------------ audit stamps
+    // updatedBy must be the caller and updatedAt the server's clock (FieldValue.serverTimestamp()).
+
+    function stamped() {
+      return request.resource.data.updatedBy == uid()
+        && request.resource.data.updatedAt == request.time
+        && optNum(request.resource.data, 'schema', 1, 100);
+    }
+    function createdByCaller() { return request.resource.data.createdBy == uid(); }
+    function createdByKept() {
+      return request.resource.data.get('createdBy', null) == resource.data.get('createdBy', null);
+    }
+    function changed() { return request.resource.data.diff(resource.data).affectedKeys(); }
+
+    // Bill/Rx numbers are permanent once given; only a temporary offline number may be replaced,
+    // and numberPending can only go from true to false.
+    function numberKept(field) {
+      return !changed().hasAny([field]) || resource.data.get('numberPending', false) == true;
+    }
+    function pendingOnlyClears() {
+      return request.resource.data.get('numberPending', false) == false
+        || resource.data.get('numberPending', false) == true;
+    }
+
+    // ------------------------------------------------------------------ trash
+    // Deleting moves a record to trash/{id} in the same batch that removes it; restoring is the reverse.
+
+    // Creating a record that is in the Trash: only the owner, only in the batch that empties its
+    // Trash entry, and keeping whoever first created it.
+    function restoring(shopId, id) {
+      return owner(shopId)
+        && exists(trashPath(shopId, id))
+        && !existsAfter(trashPath(shopId, id))
+        && request.resource.data.get('createdBy', null) == get(trashPath(shopId, id)).data.data.get('createdBy', null);
+    }
+
+    // A faithful copy of a record removed in this same batch. updatedAt may differ: a record
+    // saved a moment ago (offline) has no server time on the phone yet.
+    function trashOk(shopId, id, d) {
+      return d.keys().hasOnly(['collection', 'data', 'groupId', 'title', 'subtitle', 'deletedAt', 'deletedBy'])
+        && d.collection in ['customers', 'prescriptions', 'bills']
+        && d.data is map
+        && isStr(d, 'groupId', 128)
+        && isStr(d, 'title', 300)
+        && optStr(d, 'subtitle', 300)
+        && d.deletedAt == request.time
+        && d.deletedBy == uid()
+        && exists(recordPath(shopId, d.collection, id))
+        && d.data.diff(get(recordPath(shopId, d.collection, id)).data).affectedKeys().hasOnly(['updatedAt'])
+        && !existsAfter(recordPath(shopId, d.collection, id));
+    }
+
+    // ------------------------------------------------------------------ documents
+
+    function settingsKeys() {
+      return ['name', 'ownerName', 'phone', 'address', 'gstin', 'billPrefix', 'rxPrefix', 'terms', 'footer'];
+    }
+    function settingsOk(d) {
+      return isStr(d, 'name', 100)
+        && optStr(d, 'ownerName', 100)
+        && optStr(d, 'phone', 15)
+        && optStr(d, 'address', 500)
+        && (!('gstin' in d) || (d.gstin is string && d.gstin.matches('^([0-9A-Z]{15})?$')))
+        // Letters and digits only: a hyphen could make INV-T-0001 look like a temporary number.
+        && (!('billPrefix' in d) || (d.billPrefix is string && d.billPrefix.matches('^[A-Z0-9]{1,8}$')))
+        && (!('rxPrefix' in d) || (d.rxPrefix is string && d.rxPrefix.matches('^[A-Z0-9]{1,8}$')))
+        && optList(d, 'terms', 10)
+        && optStr(d, 'footer', 200);
+    }
+
+    function memberOk(d) {
+      return d.keys().hasOnly(['name', 'email', 'role', 'active', 'joinedAt'])
+        && d.role in ['owner', 'staff']
+        && d.active is bool
+        && optStr(d, 'name', 100)
+        && optStr(d, 'email', 200)
+        && optTime(d, 'joinedAt');
+    }
+
+    function userOk(d) {
+      return d.keys().hasOnly(['shopId', 'role', 'name', 'email', 'createdAt'])
+        && isStr(d, 'shopId', 128)
+        && d.role in ['owner', 'staff']
+        && optStr(d, 'name', 100)
+        && optStr(d, 'email', 200)
+        && optTime(d, 'createdAt');
+    }
+
+    function customerOk(d) {
+      return d.keys().hasOnly([
+          'name', 'nameLower', 'mobile', 'altMobile', 'age', 'gender', 'city', 'address', 'notes', 'keywords',
+          'createdAt', 'createdBy', 'updatedAt', 'updatedBy', 'schema'])
+        && isStr(d, 'name', 100)
+        && optList(d, 'keywords', 100)
+        && optStr(d, 'nameLower', 100)
+        && isStr(d, 'mobile', 15)
+        && optStr(d, 'altMobile', 15)
+        && optNum(d, 'age', 0, 150)
+        && optIn(d, 'gender', ['', 'M', 'F', 'O'])
+        && optStr(d, 'city', 60)
+        && optStr(d, 'address', 500)
+        && optStr(d, 'notes', 500)
+        && optTime(d, 'createdAt');
+    }
+
+    function eyeOk(e) {
+      return e is map
+        && e.keys().hasOnly(['sph', 'cyl', 'axis', 'add', 'va'])
+        && optNum(e, 'sph', -30, 30)
+        && optNum(e, 'cyl', -10, 10)
+        && optNum(e, 'axis', 0, 180)
+        && optNum(e, 'add', 0, 5)
+        && optStr(e, 'va', 20);
+    }
+
+    function rxOk(d) {
+      return d.keys().hasOnly([
+          'rxNo', 'customerId', 'customerName', 'customerMobile', 'date', 'type', 'source', 'right', 'left',
+          'ipdDistance', 'ipdNear', 'checkedBy', 'doctorName', 'remarks', 'notes', 'photoPaths', 'numberPending',
+          'keywords', 'createdAt', 'createdBy', 'updatedAt', 'updatedBy', 'schema'])
+        && isStr(d, 'rxNo', 40)
+        && optList(d, 'keywords', 100)
+        && isStr(d, 'customerId', 128)
+        && optStr(d, 'customerName', 100)
+        && optStr(d, 'customerMobile', 15)
+        && d.date is timestamp
+        && optIn(d, 'type', ['spectacle', 'contactLens'])
+        && optIn(d, 'source', ['inShop', 'doctor'])
+        && (!('right' in d) || eyeOk(d.right))
+        && (!('left' in d) || eyeOk(d.left))
+        && optNum(d, 'ipdDistance', 0, 100)
+        && optNum(d, 'ipdNear', 0, 100)
+        && optStr(d, 'checkedBy', 100)
+        && optStr(d, 'doctorName', 100)
+        && optStr(d, 'remarks', 500)
+        && optStr(d, 'notes', 500)
+        && optList(d, 'photoPaths', 20)
+        && optBool(d, 'numberPending');
+    }
+
+    function billOk(d) {
+      return d.keys().hasOnly([
+          'billNo', 'customerId', 'customerName', 'customerMobile', 'prescriptionId', 'date', 'items',
+          'discountType', 'discountValue', 'payments', 'status', 'deliveryDate', 'terms', 'notes',
+          'total', 'balance', 'hasDue', 'dateDay', 'paymentDays', 'numberPending', 'keywords',
+          'createdBy', 'updatedAt', 'updatedBy', 'schema'])
+        && isStr(d, 'billNo', 40)
+        && optList(d, 'keywords', 100)
+        && isStr(d, 'customerId', 128)
+        && optStr(d, 'customerName', 100)
+        && optStr(d, 'customerMobile', 15)
+        && optStrOrNull(d, 'prescriptionId', 128)
+        && d.date is timestamp
+        && optList(d, 'items', 100)
+        && optList(d, 'payments', 50)
+        && optList(d, 'terms', 10)
+        && optList(d, 'paymentDays', 50)
+        && optIn(d, 'discountType', ['flat', 'percent'])
+        && optNum(d, 'discountValue', 0, 100000000)
+        && optIn(d, 'status', ['ordered', 'inLab', 'ready', 'delivered'])
+        && optTime(d, 'deliveryDate')
+        && optStr(d, 'notes', 500)
+        && optNum(d, 'total', 0, 100000000)
+        && optNum(d, 'balance', -100000000, 100000000)
+        && optBool(d, 'hasDue')
+        && optStr(d, 'dateDay', 10)
+        && optBool(d, 'numberPending');
+    }
+
+    // ------------------------------------------------------------------ paths
+
+    match /users/{u} {
+      allow read: if signedIn() && uid() == u;
+      // The profile must point at a shop where this person is (or, in this batch, becomes) an active
+      // member, with the same role. Not self-asserted.
+      allow create: if signedIn() && uid() == u
+        && userOk(request.resource.data)
+        && existsAfter(memberPath(request.resource.data.shopId, u))
+        && getAfter(memberPath(request.resource.data.shopId, u)).data.active == true
+        && getAfter(memberPath(request.resource.data.shopId, u)).data.role == request.resource.data.role;
+      // The shop can't be switched later, which also limits each account to creating one shop.
+      allow update: if signedIn() && uid() == u
+        && userOk(request.resource.data)
+        && request.resource.data.shopId == resource.data.shopId
+        && request.resource.data.role == get(memberPath(resource.data.shopId, u)).data.role;
+      allow delete: if signedIn() && uid() == u;
     }
 
     match /shops/{shopId} {
       allow read: if member(shopId);
-      allow create: if signedIn() && request.resource.data.ownerUid == request.auth.uid;
-      allow update, delete: if owner(shopId);
 
-      match /members/{uid} {
+      // Created in one batch with the owner's membership, counters and profile (see AuthService.createShop).
+      allow create: if verified()
+        && request.resource.data.ownerUid == uid()
+        && request.resource.data.keys().hasOnly(settingsKeys().concat(['ownerUid', 'plan', 'createdAt']))
+        && request.resource.data.plan == 'free'
+        && request.resource.data.createdAt == request.time
+        && settingsOk(request.resource.data)
+        && ownerAfter(shopId)
+        && getAfter(userPath(uid())).data.shopId == shopId;
+
+      // Owner edits settings only; ownerUid, plan and createdAt are fixed.
+      allow update: if owner(shopId)
+        && changed().hasOnly(settingsKeys().concat(['updatedAt', 'updatedBy']))
+        && request.resource.data.updatedBy == uid()
+        && request.resource.data.updatedAt == request.time
+        && settingsOk(request.resource.data);
+      allow delete: if owner(shopId);
+
+      match /members/{u} {
         allow read: if member(shopId);
-        allow write: if owner(shopId)
-          || (request.auth.uid == uid && request.resource.data.role == 'owner'
-              && get(/databases/$(db)/documents/shops/$(shopId)).data.ownerUid == uid);
+        // The owner manages staff. The one self-write allowed: becoming owner of a shop whose
+        // document (in this same batch) names you as owner.
+        allow create, update: if memberOk(request.resource.data)
+          && !(u == uid() && request.resource.data.active == false)
+          && (owner(shopId)
+              || (uid() == u
+                  && request.resource.data.role == 'owner'
+                  && request.resource.data.active == true
+                  && getAfter(shopPath(shopId)).data.ownerUid == u));
+        // The owner's own membership goes only with the shop itself ("Delete my shop").
+        allow delete: if owner(shopId) && (u != uid() || !existsAfter(shopPath(shopId)));
       }
 
       match /invites/{email} {
-        allow read: if (signedIn() && request.auth.token.email == email) || owner(shopId);
-        allow write: if owner(shopId);
+        allow read: if owner(shopId) || (verified() && request.auth.token.email == email);
+        allow create, update: if owner(shopId)
+          && request.resource.data.keys().hasOnly(['role', 'invitedBy', 'createdAt'])
+          && request.resource.data.role == 'staff'
+          && optStr(request.resource.data, 'invitedBy', 128)
+          && optTime(request.resource.data, 'createdAt');
+        allow delete: if owner(shopId);
       }
 
-      // Rules are OR-ed across matches, so this names its collections explicitly.
-      match /{col}/{id} {
-        allow read, create, update: if member(shopId) && col in ['customers', 'prescriptions', 'bills', 'counters'];
-        allow delete: if owner(shopId) && col in ['customers', 'prescriptions', 'bills'];
+      // Gap-free numbers: a counter starts at 0 (shop setup) or 1 (first use) and only ever goes up by one.
+      match /counters/{name} {
+        allow read: if member(shopId) && name in ['bill', 'rx'];
+        allow create: if name in ['bill', 'rx']
+          && request.resource.data.keys().hasOnly(['value'])
+          && ((request.resource.data.value == 0 && ownerAfter(shopId))
+              || (request.resource.data.value == 1 && member(shopId)));
+        allow update: if member(shopId)
+          && request.resource.data.keys().hasOnly(['value'])
+          && request.resource.data.value == resource.data.value + 1;
+        // Never reset; removed only in the batch that deletes the shop.
+        allow delete: if owner(shopId) && !existsAfter(shopPath(shopId));
+      }
+
+      match /customers/{id} {
+        allow read: if member(shopId);
+        allow create: if member(shopId) && customerOk(request.resource.data) && stamped()
+          && (createdByCaller() || restoring(shopId, id));
+        allow update: if member(shopId) && customerOk(request.resource.data) && stamped() && createdByKept();
+        allow delete: if owner(shopId);
+      }
+
+      match /prescriptions/{id} {
+        allow read: if member(shopId);
+        allow create: if member(shopId) && rxOk(request.resource.data) && stamped()
+          && (createdByCaller() || restoring(shopId, id));
+        allow update: if member(shopId) && rxOk(request.resource.data) && stamped() && createdByKept()
+          && numberKept('rxNo') && pendingOnlyClears();
+        allow delete: if owner(shopId);
+      }
+
+      match /bills/{id} {
+        allow read: if member(shopId);
+        allow create: if member(shopId) && billOk(request.resource.data) && stamped()
+          && (createdByCaller() || restoring(shopId, id));
+        allow update: if member(shopId) && billOk(request.resource.data) && stamped() && createdByKept()
+          && numberKept('billNo') && pendingOnlyClears();
+        allow delete: if owner(shopId);
+      }
+
+      // Deleted records, kept 30 days. Owner only; entries are never edited.
+      match /trash/{id} {
+        allow read: if owner(shopId);
+        allow create: if owner(shopId) && trashOk(shopId, id, request.resource.data);
+        allow delete: if owner(shopId);
       }
     }
   }

@@ -2,6 +2,7 @@ import '../models/bill.dart';
 import '../models/customer.dart';
 import '../models/prescription.dart';
 import '../models/shop.dart';
+import '../models/trash.dart';
 
 /// Backend contract. The UI only talks to these interfaces.
 ///
@@ -13,15 +14,29 @@ import '../models/shop.dart';
 ///
 /// Streams mirror Firestore snapshot listeners: they emit the current value
 /// immediately and again after every change. List queries are targeted
-/// (recent, due, open, today…) so the app never downloads every record.
+/// (a page, a search, dues, open orders, today…) so the app never downloads
+/// every record.
+///
+/// "Delete" moves records to the Trash ([TrashRepository]); they can be restored
+/// for [kTrashKeep].
 
-/// Default size of "recent" lists. Older records are reached through a
-/// customer's profile; full paging and search arrive in phase B4.
-const kRecentLimit = 100;
+/// Records per page in the lists; "Show more" adds another page.
+const kPageSize = 50;
+
+/// Most results a search returns.
+const kSearchLimit = 50;
+
+/// Records upgraded per call of `upgradeOldRecords` (one batch).
+const kUpgradeBatch = 400;
 
 abstract class CustomerRepository {
-  /// All customers, sorted by name.
-  Stream<List<Customer>> watchAll();
+  /// The first [limit] customers, sorted by name.
+  Stream<List<Customer>> watchPage({int limit = kPageSize});
+
+  /// Customers matching every word of [query] (name or city word prefixes, mobile
+  /// number), sorted by name. An empty query gives the first page.
+  Stream<List<Customer>> search(String query, {int limit = kSearchLimit});
+
   Stream<Customer?> watch(String id);
   Future<Customer?> get(String id);
   Future<Customer?> findByMobile(String mobile);
@@ -30,20 +45,42 @@ abstract class CustomerRepository {
   /// Renaming also updates the copied name/mobile on the customer's bills and prescriptions.
   Future<Customer> save(Customer customer);
 
-  /// Deletes the customer together with their prescriptions and bills.
+  /// Moves the customer, with their prescriptions and bills, to the Trash.
   Future<void> delete(String id);
+
+  /// Number of customers, or null when it can't be counted (e.g. offline).
+  Future<int?> count();
+
+  /// Every customer, read from the server (for export). Throws when offline.
+  Future<List<Customer>> all();
+
+  /// Adds search keywords to records saved by older versions of the app.
+  /// Returns how many were upgraded; 0 means none are left.
+  Future<int> upgradeOldRecords();
 }
 
 abstract class PrescriptionRepository {
-  /// Newest first.
-  Stream<List<Prescription>> watchRecent({int limit = kRecentLimit});
+  /// Newest first, optionally only those dated [from] to [to] (whole days, inclusive).
+  Stream<List<Prescription>> watchRecent({int limit = kPageSize, DateTime? from, DateTime? to});
+
+  /// Prescriptions matching every word of [query] (customer name, mobile, RX number), newest first.
+  Stream<List<Prescription>> search(String query, {int limit = kSearchLimit});
+
   Stream<List<Prescription>> watchForCustomer(String customerId);
   Stream<Prescription?> watch(String id);
   Future<Prescription?> get(String id);
 
   /// Creates when id is empty (assigning the next RX number), otherwise updates.
   Future<Prescription> save(Prescription rx);
+
+  /// Moves the prescription to the Trash.
   Future<void> delete(String id);
+
+  /// Every prescription, read from the server (for export). Throws when offline.
+  Future<List<Prescription>> all();
+
+  /// See [CustomerRepository.upgradeOldRecords].
+  Future<int> upgradeOldRecords();
 
   /// Total number of prescriptions, or null when it can't be counted (e.g. offline).
   Future<int?> count();
@@ -54,8 +91,11 @@ abstract class PrescriptionRepository {
 }
 
 abstract class BillRepository {
-  /// Newest first.
-  Stream<List<Bill>> watchRecent({int limit = kRecentLimit});
+  /// Newest first, optionally only those with [status].
+  Stream<List<Bill>> watchRecent({int limit = kPageSize, OrderStatus? status});
+
+  /// Bills matching every word of [query] (customer name, mobile, bill number), newest first.
+  Stream<List<Bill>> search(String query, {int limit = kSearchLimit});
 
   /// Bills with a balance still to collect, newest first.
   Stream<List<Bill>> watchDue();
@@ -72,7 +112,15 @@ abstract class BillRepository {
 
   /// Creates when id is empty (assigning the next bill number), otherwise updates.
   Future<Bill> save(Bill bill);
+
+  /// Moves the bill to the Trash.
   Future<void> delete(String id);
+
+  /// Every bill, read from the server (for export). Throws when offline.
+  Future<List<Bill>> all();
+
+  /// See [CustomerRepository.upgradeOldRecords].
+  Future<int> upgradeOldRecords();
 
   /// Total number of bills, or null when it can't be counted (e.g. offline).
   Future<int?> count();
@@ -80,6 +128,25 @@ abstract class BillRepository {
   /// Replaces temporary offline numbers (INV-T-XXXX) with permanent ones.
   /// Returns how many were fixed; does nothing while offline.
   Future<int> finalizePendingNumbers();
+}
+
+/// Deleted records (owner only).
+abstract class TrashRepository {
+  /// Everything in the Trash, newest first.
+  Stream<List<TrashEntry>> watch();
+
+  /// Puts the group back where it was. A bill or prescription whose customer is
+  /// also in the Trash brings the customer (and their group) back too.
+  Future<void> restore(String groupId);
+
+  /// Removes the group for good.
+  Future<void> purge(String groupId);
+
+  /// Removes everything in the Trash for good.
+  Future<void> empty();
+
+  /// Removes what has been in the Trash longer than [kTrashKeep]. Returns how many.
+  Future<int> purgeExpired({DateTime? now});
 }
 
 abstract class SettingsRepository {

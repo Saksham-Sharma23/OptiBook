@@ -5,6 +5,8 @@ import 'package:material_ui/material_ui.dart';
 import '../core/theme.dart';
 import '../data/models/customer.dart';
 import '../data/providers.dart';
+import '../data/repositories/repositories.dart' show kPageSize;
+import '../data/search.dart';
 import 'common.dart';
 
 /// Bottom sheet to choose an existing customer or create a new one.
@@ -24,12 +26,23 @@ class _CustomerPickerSheet extends ConsumerStatefulWidget {
 }
 
 class _CustomerPickerSheetState extends ConsumerState<_CustomerPickerSheet> {
+  final _debounce = Debouncer();
+  final _sticky = StickyValue<List<Customer>>();
   String _query = '';
 
   @override
+  void dispose() {
+    _debounce.dispose();
+    super.dispose();
+  }
+
+  @override
   Widget build(BuildContext context) {
-    final customers = ref.watch(customersProvider).value ?? const <Customer>[];
-    final shown = customers.where((c) => c.matches(_query)).toList();
+    final searching = searchToken(_query) != null;
+    final shown = _sticky
+            .keep(searching ? ref.watch(customerSearchProvider(_query)) : ref.watch(customerPageProvider(kPageSize)))
+            .value ??
+        const <Customer>[];
     return SizedBox(
       height: MediaQuery.sizeOf(context).height * 0.82,
       child: Padding(
@@ -54,7 +67,10 @@ class _CustomerPickerSheetState extends ConsumerState<_CustomerPickerSheet> {
             ),
             Padding(
               padding: const EdgeInsets.symmetric(horizontal: Space.page),
-              child: SearchField(hint: 'Name or mobile number', onChanged: (v) => setState(() => _query = v)),
+              child: SearchField(
+                hint: 'Name or mobile number',
+                onChanged: (v) => _debounce(() => setState(() => _query = v)),
+              ),
             ),
             const SizedBox(height: Space.sm),
             Expanded(

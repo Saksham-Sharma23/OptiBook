@@ -32,11 +32,16 @@ class PrescriptionDetailScreen extends ConsumerWidget {
   }
 
   Future<void> _delete(BuildContext context, WidgetRef ref, Prescription rx) async {
-    final ok = await confirm(context, title: 'Delete ${rx.rxNo}?', message: 'This prescription will be removed permanently.');
+    final ok = await confirm(
+      context,
+      title: 'Delete ${rx.rxNo}?',
+      message: 'The prescription moves to Trash. You can restore it from Settings for 30 days.',
+    );
     if (!ok) return;
+    final trash = ref.read(trashRepositoryProvider);
     await ref.read(prescriptionRepositoryProvider).delete(rx.id);
     if (context.mounted) {
-      toast(context, 'Prescription deleted');
+      toast(context, 'Moved to Trash', actionLabel: 'Undo', onAction: () => trash.restore(rx.id));
       context.pop();
     }
   }

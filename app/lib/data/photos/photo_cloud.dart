@@ -27,6 +27,9 @@ abstract class PhotoCloud {
 
   /// Downloads a photo by id.
   Future<Uint8List> download(String fileId);
+
+  /// Saves any file (e.g. a data export) into OptiBook/[folder] and returns its id.
+  Future<String> uploadFile(Uint8List bytes, String fileName, {required String mimeType, String folder = kDriveExportFolder});
 }
 
 /// Thrown when Drive access isn't granted (yet).
@@ -41,9 +44,11 @@ const driveFileScope = 'https://www.googleapis.com/auth/drive.file';
 /// OptiBook / Prescriptions / {Customer (mobile)} / {RX-0042 · 27 Nov 2026 · 1.jpg}
 const kDriveRootFolder = 'OptiBook';
 const kDrivePhotoFolder = 'Prescriptions';
+const kDriveExportFolder = 'Exports';
 const _folderMime = 'application/vnd.google-apps.folder';
-const _kFolderPref = 'driveFolderId';
-const _kCustomerFoldersPref = 'driveCustomerFolders';
+/// Phone preferences holding this account's Drive folder ids (cleared on sign-out).
+const kDriveFolderPref = 'driveFolderId';
+const kDriveCustomerFoldersPref = 'driveCustomerFolders';
 
 /// Builds a Drive `multipart/related` upload body (JSON metadata + file bytes).
 Uint8List buildMultipartRelated({
@@ -161,7 +166,7 @@ class GoogleDrivePhotoCloud implements PhotoCloud {
   }
 
   Map<String, String> _customerFolderCache() {
-    final raw = prefs?.getString(_kCustomerFoldersPref);
+    final raw = prefs?.getString(kDriveCustomerFoldersPref);
     return raw == null ? {} : (jsonDecode(raw) as Map).cast<String, String>();
   }
 
@@ -189,17 +194,21 @@ class GoogleDrivePhotoCloud implements PhotoCloud {
       id = await _createFolder(folderName, parent, appProperties: {'customerId': customerId});
     }
     cache[customerId] = id;
-    await prefs?.setString(_kCustomerFoldersPref, jsonEncode(cache));
+    await prefs?.setString(kDriveCustomerFoldersPref, jsonEncode(cache));
     return id;
   }
 
+  /// The OptiBook folder at the top of the owner's Drive, created on first use.
+  Future<String> _rootFolder() async =>
+      await _findFolder(kDriveRootFolder, 'root') ?? await _createFolder(kDriveRootFolder, 'root');
+
   /// OptiBook/Prescriptions, created on first use and remembered on this phone.
   Future<String> _photoFolder() async {
-    final cached = _folderId ?? prefs?.getString(_kFolderPref);
+    final cached = _folderId ?? prefs?.getString(kDriveFolderPref);
     if (cached != null) return _folderId = cached;
-    final root = await _findFolder(kDriveRootFolder, 'root') ?? await _createFolder(kDriveRootFolder, 'root');
+    final root = await _rootFolder();
     final photos = await _findFolder(kDrivePhotoFolder, root) ?? await _createFolder(kDrivePhotoFolder, root);
-    await prefs?.setString(_kFolderPref, photos);
+    await prefs?.setString(kDriveFolderPref, photos);
     return _folderId = photos;
   }
 
@@ -210,21 +219,8 @@ class GoogleDrivePhotoCloud implements PhotoCloud {
     required String customerId,
     required String customerFolderName,
   }) async {
-    Future<String> attempt() async {
-      final folder = await _customerFolder(customerId, customerFolderName);
-      final boundary = 'optibook${DateTime.now().microsecondsSinceEpoch}';
-      final body = buildMultipartRelated(
-        metadata: {'name': fileName, 'parents': [folder], 'mimeType': 'image/jpeg'},
-        bytes: bytes,
-        boundary: boundary,
-      );
-      final res = await _send((h) => _http.post(
-            Uri.parse('$_uploadApi?uploadType=multipart&fields=id'),
-            headers: {...h, 'Content-Type': 'multipart/related; boundary=$boundary'},
-            body: body,
-          ));
-      return jsonDecode(res.body)['id'] as String;
-    }
+    Future<String> attempt() async =>
+        _post(bytes, fileName, 'image/jpeg', await _customerFolder(customerId, customerFolderName));
 
     try {
       return await attempt();
@@ -232,10 +228,35 @@ class GoogleDrivePhotoCloud implements PhotoCloud {
       // A remembered folder may have been deleted from Drive: find/create them again once.
       if (!e.message.contains('404')) rethrow;
       _folderId = null;
-      await prefs?.remove(_kFolderPref);
-      await prefs?.remove(_kCustomerFoldersPref);
+      await prefs?.remove(kDriveFolderPref);
+      await prefs?.remove(kDriveCustomerFoldersPref);
       return attempt();
     }
+  }
+
+  /// Uploads [bytes] as a new file in folder [parent] and returns its id.
+  Future<String> _post(Uint8List bytes, String fileName, String mimeType, String parent) async {
+    final boundary = 'optibook${DateTime.now().microsecondsSinceEpoch}';
+    final body = buildMultipartRelated(
+      metadata: {'name': fileName, 'parents': [parent], 'mimeType': mimeType},
+      bytes: bytes,
+      boundary: boundary,
+      contentType: mimeType,
+    );
+    final res = await _send((h) => _http.post(
+          Uri.parse('$_uploadApi?uploadType=multipart&fields=id'),
+          headers: {...h, 'Content-Type': 'multipart/related; boundary=$boundary'},
+          body: body,
+        ));
+    return jsonDecode(res.body)['id'] as String;
+  }
+
+  @override
+  Future<String> uploadFile(Uint8List bytes, String fileName,
+      {required String mimeType, String folder = kDriveExportFolder}) async {
+    final root = await _rootFolder();
+    final parent = await _findFolder(folder, root) ?? await _createFolder(folder, root);
+    return _post(bytes, fileName, mimeType, parent);
   }
 
   @override

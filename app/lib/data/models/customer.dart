@@ -1,3 +1,5 @@
+import '../search.dart';
+
 /// A shop customer. One profile holds all of a person's prescriptions and bills.
 class Customer {
   const Customer({
@@ -29,11 +31,10 @@ class Customer {
     return parts.take(2).map((p) => p[0].toUpperCase()).join();
   }
 
-  bool matches(String query) {
-    final q = query.trim().toLowerCase();
-    if (q.isEmpty) return true;
-    return name.toLowerCase().contains(q) || mobile.contains(q) || city.toLowerCase().contains(q);
-  }
+  /// Words this customer can be found by (see search.dart).
+  List<String> get keywords => searchKeywords(names: [name, city], mobiles: [mobile, altMobile]);
+
+  bool matches(String query) => keywordsMatch(keywords, query);
 
   Customer copyWith({
     String? name,
@@ -71,6 +72,7 @@ class Customer {
         'address': address,
         'notes': notes,
         'createdAt': createdAt.toIso8601String(),
+        'keywords': keywords,
       };
 
   factory Customer.fromMap(String id, Map<String, dynamic> m) => Customer(

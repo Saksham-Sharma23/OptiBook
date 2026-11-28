@@ -105,11 +105,16 @@ class _BillDetail extends ConsumerWidget {
   }
 
   Future<void> _delete(BuildContext context, WidgetRef ref) async {
-    final ok = await confirm(context, title: 'Delete ${bill.billNo}?', message: 'The bill and its payments will be removed permanently.');
+    final ok = await confirm(
+      context,
+      title: 'Delete ${bill.billNo}?',
+      message: 'The bill and its payments move to Trash. You can restore them from Settings for 30 days.',
+    );
     if (!ok) return;
+    final trash = ref.read(trashRepositoryProvider);
     await ref.read(billRepositoryProvider).delete(bill.id);
     if (context.mounted) {
-      toast(context, 'Bill deleted');
+      toast(context, 'Moved to Trash', actionLabel: 'Undo', onAction: () => trash.restore(bill.id));
       context.pop();
     }
   }

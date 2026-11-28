@@ -15,7 +15,10 @@ One app serves many shops. Each shop signs in with Google and sees only its own 
 | **Prescriptions** | OD/OS power grid with tap-pickers (SPH, CYL, AXIS, ADD), VA, IPD, doctor or in-shop, photos, reading power, comparison with the last visit |
 | **Bill Book** | Items with suggestions, discount ₹/%, advance and instalments, previous-due warning, order tracking (Ordered → In lab → Ready → Delivered), PDF share/print, WhatsApp messages |
 | **Tools** | Power calculator (transposition, reading power, spherical equivalent), shop details and numbering |
-| **Account** | Google or email sign-in, shop setup, app lock (fingerprint / phone PIN), light/dark theme, demo mode with sample data |
+| **Search & lists** | Search every customer, bill and Rx by any name word, mobile number or bill/Rx number; lists load 50 at a time |
+| **Trash** | Deleting moves records to Trash (with Undo); restore within 30 days, then they are removed for good |
+| **Export** | Excel file of customers, prescriptions, bills, items and payments, shared from the phone or saved with a JSON backup to `OptiBook / Exports` in Drive |
+| **Account** | Google or email sign-in, shop setup, app lock (fingerprint / phone PIN), light/dark theme, demo mode with sample data, **Delete shop and account** |
 | **Offline** | Works without internet; data syncs when back online. Bills/Rx made offline get a temporary number (`INV-T-7F3K`) that becomes permanent on reconnect |
 | **Photos** | Uploaded in the background to `OptiBook / Prescriptions / {Customer (mobile)} /` in the owner's Drive, cached on the phone |
 
@@ -61,7 +64,7 @@ OptiBook/
 
 **Architecture:** screens → Riverpod providers → repository interfaces → (in-memory demo | Firestore). Screens never call Firebase directly. With no signed-in shop the app runs on demo data; signing in switches it to Firestore for that shop.
 
-**Data layout:** everything lives under `shops/{shopId}/{customers|prescriptions|bills|counters}`, so one rule protects a whole shop. Photos are referenced as `drive:{fileId}` on the prescription.
+**Data layout:** everything lives under `shops/{shopId}/{customers|prescriptions|bills|counters|trash}`, so one rule protects a whole shop. Photos are referenced as `drive:{fileId}` on the prescription.
 
 ---
 

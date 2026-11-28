@@ -5,6 +5,8 @@ import '../models/bill.dart';
 import '../models/customer.dart';
 import '../models/prescription.dart';
 import '../models/shop.dart';
+import '../models/trash.dart';
+import '../search.dart';
 import 'repositories.dart';
 
 String newId() =>
@@ -52,6 +54,7 @@ class MemoryDatabase {
   final customers = _Collection<Customer>((c) => c.id);
   final prescriptions = _Collection<Prescription>((p) => p.id);
   final bills = _Collection<Bill>((b) => b.id);
+  final trash = _Collection<TrashEntry>((e) => e.id);
   ShopSettings settings = const ShopSettings();
   final settingsChanges = StreamController<ShopSettings>.broadcast();
   int rxCounter = 0;
@@ -60,13 +63,43 @@ class MemoryDatabase {
 
 T? _first<T>(List<T> l) => l.isEmpty ? null : l.first;
 
+/// Search over a whole in-memory list, the same way Firestore does it:
+/// the token must be a keyword, then every typed word must match.
+List<T> _search<T>(List<T> items, String query, List<String> Function(T) keywordsOf) {
+  final token = searchToken(query);
+  return items.where((x) {
+    final k = keywordsOf(x);
+    return token == null || (k.contains(token) && keywordsMatch(k, query));
+  }).toList();
+}
+
+void _trash(MemoryDatabase db, String collection, String id, Map<String, dynamic> data, String groupId) {
+  final label = trashLabel(collection, id, data);
+  db.trash.put(TrashEntry(
+    id: id,
+    collection: collection,
+    groupId: groupId,
+    title: label.title,
+    subtitle: label.subtitle,
+    deletedAt: DateTime.now(),
+    data: data,
+  ));
+}
+
 class MemoryCustomerRepository implements CustomerRepository {
   MemoryCustomerRepository(this.db);
   final MemoryDatabase db;
 
+  static List<Customer> _byName(Iterable<Customer> l) =>
+      l.toList()..sort((a, b) => a.name.toLowerCase().compareTo(b.name.toLowerCase()));
+
   @override
-  Stream<List<Customer>> watchAll() =>
-      db.customers.watch((l) => l..sort((a, b) => a.name.toLowerCase().compareTo(b.name.toLowerCase())));
+  Stream<List<Customer>> watchPage({int limit = kPageSize}) =>
+      db.customers.watch((l) => _byName(l).take(limit).toList());
+
+  @override
+  Stream<List<Customer>> search(String query, {int limit = kSearchLimit}) =>
+      db.customers.watch((l) => _search(_byName(l), query, (c) => c.keywords).take(limit).toList());
 
   @override
   Stream<Customer?> watch(String id) => db.customers.watch((l) => l.where((c) => c.id == id).toList()).map(_first);
@@ -100,14 +133,28 @@ class MemoryCustomerRepository implements CustomerRepository {
 
   @override
   Future<void> delete(String id) async {
+    final c = db.customers[id];
+    if (c == null) return;
     for (final rx in db.prescriptions.values.where((r) => r.customerId == id)) {
+      _trash(db, 'prescriptions', rx.id, rx.toMap(), id);
       db.prescriptions.remove(rx.id);
     }
     for (final b in db.bills.values.where((b) => b.customerId == id)) {
+      _trash(db, 'bills', b.id, b.toMap(), id);
       db.bills.remove(b.id);
     }
+    _trash(db, 'customers', id, c.toMap(), id);
     db.customers.remove(id);
   }
+
+  @override
+  Future<int?> count() async => db.customers.values.length;
+
+  @override
+  Future<List<Customer>> all() async => _byName(db.customers.values);
+
+  @override
+  Future<int> upgradeOldRecords() async => 0; // demo records are always current
 }
 
 class MemoryPrescriptionRepository implements PrescriptionRepository {
@@ -117,8 +164,19 @@ class MemoryPrescriptionRepository implements PrescriptionRepository {
   List<Prescription> _newestFirst(Iterable<Prescription> l) => l.toList()..sort((a, b) => b.date.compareTo(a.date));
 
   @override
-  Stream<List<Prescription>> watchRecent({int limit = kRecentLimit}) =>
-      db.prescriptions.watch((l) => _newestFirst(l).take(limit).toList());
+  Stream<List<Prescription>> watchRecent({int limit = kPageSize, DateTime? from, DateTime? to}) {
+    bool inRange(Prescription r) {
+      final d = DateTime(r.date.year, r.date.month, r.date.day);
+      return (from == null || !d.isBefore(DateTime(from.year, from.month, from.day))) &&
+          (to == null || !d.isAfter(DateTime(to.year, to.month, to.day)));
+    }
+
+    return db.prescriptions.watch((l) => _newestFirst(l.where(inRange)).take(limit).toList());
+  }
+
+  @override
+  Stream<List<Prescription>> search(String query, {int limit = kSearchLimit}) =>
+      db.prescriptions.watch((l) => _search(_newestFirst(l), query, (r) => r.keywords).take(limit).toList());
 
   @override
   Stream<List<Prescription>> watchForCustomer(String customerId) =>
@@ -144,10 +202,21 @@ class MemoryPrescriptionRepository implements PrescriptionRepository {
   }
 
   @override
-  Future<void> delete(String id) async => db.prescriptions.remove(id);
+  Future<void> delete(String id) async {
+    final rx = db.prescriptions[id];
+    if (rx == null) return;
+    _trash(db, 'prescriptions', id, rx.toMap(), id);
+    db.prescriptions.remove(id);
+  }
 
   @override
   Future<int?> count() async => db.prescriptions.values.length;
+
+  @override
+  Future<List<Prescription>> all() async => _newestFirst(db.prescriptions.values);
+
+  @override
+  Future<int> upgradeOldRecords() async => 0;
 
   @override
   Future<int> finalizePendingNumbers() async => 0; // demo data is never offline
@@ -160,8 +229,12 @@ class MemoryBillRepository implements BillRepository {
   List<Bill> _newestFirst(Iterable<Bill> l) => l.toList()..sort((a, b) => b.date.compareTo(a.date));
 
   @override
-  Stream<List<Bill>> watchRecent({int limit = kRecentLimit}) =>
-      db.bills.watch((l) => _newestFirst(l).take(limit).toList());
+  Stream<List<Bill>> watchRecent({int limit = kPageSize, OrderStatus? status}) =>
+      db.bills.watch((l) => _newestFirst(l.where((b) => status == null || b.status == status)).take(limit).toList());
+
+  @override
+  Stream<List<Bill>> search(String query, {int limit = kSearchLimit}) =>
+      db.bills.watch((l) => _search(_newestFirst(l), query, (b) => b.keywords).take(limit).toList());
 
   @override
   Stream<List<Bill>> watchDue() => db.bills.watch((l) => _newestFirst(l.where((b) => b.hasDue)));
@@ -196,13 +269,87 @@ class MemoryBillRepository implements BillRepository {
   }
 
   @override
-  Future<void> delete(String id) async => db.bills.remove(id);
+  Future<void> delete(String id) async {
+    final b = db.bills[id];
+    if (b == null) return;
+    _trash(db, 'bills', id, b.toMap(), id);
+    db.bills.remove(id);
+  }
 
   @override
   Future<int?> count() async => db.bills.values.length;
 
   @override
+  Future<List<Bill>> all() async => _newestFirst(db.bills.values);
+
+  @override
+  Future<int> upgradeOldRecords() async => 0;
+
+  @override
   Future<int> finalizePendingNumbers() async => 0;
+}
+
+class MemoryTrashRepository implements TrashRepository {
+  MemoryTrashRepository(this.db);
+  final MemoryDatabase db;
+
+  List<TrashEntry> _group(String groupId) => db.trash.values.where((e) => e.groupId == groupId).toList();
+
+  @override
+  Stream<List<TrashEntry>> watch() =>
+      db.trash.watch((l) => l..sort((a, b) => b.deletedAt.compareTo(a.deletedAt)));
+
+  @override
+  Future<void> restore(String groupId) async {
+    final entries = {for (final e in _group(groupId)) e.id: e};
+    // A bill or prescription needs its customer: bring them back too if they are in the Trash.
+    for (final e in entries.values.toList()) {
+      final customer = e.collection == 'customers' ? null : db.trash[e.customerId ?? ''];
+      if (customer == null || entries.containsKey(customer.id)) continue;
+      entries[customer.id] = customer;
+      for (final x in _group(customer.groupId)) {
+        entries[x.id] = x;
+      }
+    }
+    // Customers first, so restored bills never point at a missing customer.
+    final ordered = entries.values.toList()
+      ..sort((a, b) => (a.collection == 'customers' ? 0 : 1).compareTo(b.collection == 'customers' ? 0 : 1));
+    for (final e in ordered) {
+      switch (e.collection) {
+        case 'customers':
+          db.customers.put(Customer.fromMap(e.id, e.data));
+        case 'prescriptions':
+          db.prescriptions.put(Prescription.fromMap(e.id, e.data));
+        case 'bills':
+          db.bills.put(Bill.fromMap(e.id, e.data));
+      }
+      db.trash.remove(e.id);
+    }
+  }
+
+  @override
+  Future<void> purge(String groupId) async {
+    for (final e in _group(groupId)) {
+      db.trash.remove(e.id);
+    }
+  }
+
+  @override
+  Future<void> empty() async {
+    for (final e in db.trash.values) {
+      db.trash.remove(e.id);
+    }
+  }
+
+  @override
+  Future<int> purgeExpired({DateTime? now}) async {
+    final cutoff = (now ?? DateTime.now()).subtract(kTrashKeep);
+    final old = db.trash.values.where((e) => e.deletedAt.isBefore(cutoff)).toList();
+    for (final e in old) {
+      db.trash.remove(e.id);
+    }
+    return old.length;
+  }
 }
 
 class MemorySettingsRepository implements SettingsRepository {

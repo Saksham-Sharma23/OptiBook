@@ -7,6 +7,8 @@ import '../../core/motion.dart';
 import '../../core/theme.dart';
 import '../../data/models/customer.dart';
 import '../../data/providers.dart';
+import '../../data/repositories/repositories.dart' show kPageSize;
+import '../../data/search.dart';
 import '../../widgets/common.dart';
 
 class CustomersScreen extends ConsumerStatefulWidget {
@@ -17,12 +19,25 @@ class CustomersScreen extends ConsumerStatefulWidget {
 }
 
 class _CustomersScreenState extends ConsumerState<CustomersScreen> {
+  final _debounce = Debouncer();
+  final _sticky = StickyValue<List<Customer>>();
   String _query = '';
+  int _limit = kPageSize;
+
+  @override
+  void dispose() {
+    _debounce.dispose();
+    super.dispose();
+  }
 
   @override
   Widget build(BuildContext context) {
     final t = context.tokens;
-    final customers = ref.watch(customersProvider);
+    final searching = searchToken(_query) != null;
+    // Search asks the server; otherwise one page of customers by name.
+    final customers = _sticky.keep(
+      searching ? ref.watch(customerSearchProvider(_query)) : ref.watch(customerPageProvider(_limit)),
+    );
     final dues = <String, double>{};
     for (final b in ref.watch(dueBillsProvider).value ?? const []) {
       dues[b.customerId] = (dues[b.customerId] ?? 0) + b.balance;
@@ -37,27 +52,36 @@ class _CustomersScreenState extends ConsumerState<CustomersScreen> {
         label: const Text('Add customer'),
       ),
       slivers: [
-        PagePad(child: SearchField(hint: 'Name, mobile or city', onChanged: (v) => setState(() => _query = v))),
+        PagePad(
+          child: SearchField(
+            hint: 'Name, mobile or city',
+            onChanged: (v) => _debounce(() => setState(() => _query = v)),
+          ),
+        ),
         AsyncSliver(
           value: customers,
           builder: (list) {
-            final shown = list.where((c) => c.matches(_query)).toList();
-            if (shown.isEmpty) {
+            if (list.isEmpty) {
               return SliverToBoxAdapter(
                 child: EmptyState(
                   icon: Icons.people_outline,
-                  title: list.isEmpty ? 'No customers yet' : 'No match',
-                  message: list.isEmpty ? 'Add your first customer to get started.' : 'Nobody matches “$_query”.',
+                  title: searching ? 'No match' : 'No customers yet',
+                  message: searching
+                      ? 'Nobody matches “${_query.trim()}”. Try the first letters of a name, or the mobile number.'
+                      : 'Add your first customer to get started.',
                 ),
               );
             }
             // Alphabet headings help only in long lists; short lists stay as one group.
             final groups = <String, List<Customer>>{};
-            final useLetters = shown.length > 15 && _query.isEmpty;
-            for (final c in shown) {
-              final k = !useLetters ? '${shown.length} customers' : (c.name.isEmpty ? '#' : c.name[0].toUpperCase());
+            final useLetters = list.length > 15 && !searching;
+            for (final c in list) {
+              final k = !useLetters
+                  ? (searching ? 'Matches' : '${list.length} customers')
+                  : (c.name.isEmpty ? '#' : c.name[0].toUpperCase());
               (groups[k] ??= []).add(c);
             }
+            final more = !searching && list.length >= _limit;
             var index = 0;
             return SliverPadding(
               padding: const EdgeInsets.symmetric(horizontal: Space.page),
@@ -86,6 +110,7 @@ class _CustomersScreenState extends ConsumerState<CustomersScreen> {
                       ),
                     ),
                   ],
+                  if (more) ShowMoreButton(onPressed: () => setState(() => _limit += kPageSize)),
                 ],
               ),
             );

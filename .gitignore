@@ -51,3 +51,6 @@ app/test/screenshots/failures/
 app/firebase/rules-test/node_modules/
 app/.firebase/
 *.log
+
+# App Check debug tokens (secrets; see app/SETUP.md)
+app/app_check.*.json

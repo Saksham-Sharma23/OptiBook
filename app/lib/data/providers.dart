@@ -4,6 +4,7 @@ import 'models/bill.dart';
 import 'models/customer.dart';
 import 'models/prescription.dart';
 import 'models/shop.dart';
+import 'models/trash.dart';
 import 'repositories/firestore_repositories.dart';
 import 'repositories/local_photo_store.dart';
 import 'repositories/memory_repositories.dart';
@@ -43,6 +44,13 @@ final billRepositoryProvider = Provider<BillRepository>((ref) {
       : FirestoreBillRepository(ref.watch(firestoreProvider), s);
 });
 
+final trashRepositoryProvider = Provider<TrashRepository>((ref) {
+  final s = ref.watch(sessionProvider);
+  return s == null
+      ? MemoryTrashRepository(ref.watch(memoryDatabaseProvider))
+      : FirestoreTrashRepository(ref.watch(firestoreProvider), s);
+});
+
 final settingsRepositoryProvider = Provider<SettingsRepository>((ref) {
   final s = ref.watch(sessionProvider);
   return s == null
@@ -54,17 +62,28 @@ final settingsRepositoryProvider = Provider<SettingsRepository>((ref) {
 final photoStoreProvider = Provider<PhotoStore>((ref) => LocalPhotoStore());
 
 // ---------------------------------------------------------------------------
-// Read models used by the screens. Each is a targeted query.
+// Read models used by the screens. Each is a targeted query. Lists are paged:
+// the argument is how many records to load ("Show more" asks for another page).
 // ---------------------------------------------------------------------------
 
-final customersProvider =
-    StreamProvider<List<Customer>>((ref) => ref.watch(customerRepositoryProvider).watchAll());
+/// Customers by name, the first `limit`.
+final customerPageProvider = StreamProvider.autoDispose
+    .family<List<Customer>, int>((ref, limit) => ref.watch(customerRepositoryProvider).watchPage(limit: limit));
+
+final customerSearchProvider = StreamProvider.autoDispose
+    .family<List<Customer>, String>((ref, query) => ref.watch(customerRepositoryProvider).search(query));
 
 final customerProvider = StreamProvider.family<Customer?, String>(
     (ref, id) => ref.watch(customerRepositoryProvider).watch(id));
 
-final recentPrescriptionsProvider =
-    StreamProvider<List<Prescription>>((ref) => ref.watch(prescriptionRepositoryProvider).watchRecent());
+/// Newest prescriptions, optionally within a date range.
+typedef RxListQuery = ({int limit, DateTime? from, DateTime? to});
+
+final recentPrescriptionsProvider = StreamProvider.autoDispose.family<List<Prescription>, RxListQuery>(
+    (ref, q) => ref.watch(prescriptionRepositoryProvider).watchRecent(limit: q.limit, from: q.from, to: q.to));
+
+final prescriptionSearchProvider = StreamProvider.autoDispose
+    .family<List<Prescription>, String>((ref, query) => ref.watch(prescriptionRepositoryProvider).search(query));
 
 final customerPrescriptionsProvider = StreamProvider.family<List<Prescription>, String>(
     (ref, customerId) => ref.watch(prescriptionRepositoryProvider).watchForCustomer(customerId));
@@ -72,7 +91,17 @@ final customerPrescriptionsProvider = StreamProvider.family<List<Prescription>, 
 final prescriptionProvider = StreamProvider.family<Prescription?, String>(
     (ref, id) => ref.watch(prescriptionRepositoryProvider).watch(id));
 
-final recentBillsProvider = StreamProvider<List<Bill>>((ref) => ref.watch(billRepositoryProvider).watchRecent());
+/// Newest bills, optionally only those with one status.
+typedef BillListQuery = ({int limit, OrderStatus? status});
+
+final recentBillsProvider = StreamProvider.autoDispose.family<List<Bill>, BillListQuery>(
+    (ref, q) => ref.watch(billRepositoryProvider).watchRecent(limit: q.limit, status: q.status));
+
+final billSearchProvider = StreamProvider.autoDispose
+    .family<List<Bill>, String>((ref, query) => ref.watch(billRepositoryProvider).search(query));
+
+/// The few bills shown on the Today screen.
+final latestBillsProvider = StreamProvider<List<Bill>>((ref) => ref.watch(billRepositoryProvider).watchRecent(limit: 5));
 
 final dueBillsProvider = StreamProvider<List<Bill>>((ref) => ref.watch(billRepositoryProvider).watchDue());
 
@@ -87,15 +116,17 @@ final customerBillsProvider = StreamProvider.family<List<Bill>, String>(
 
 final billProvider = StreamProvider.family<Bill?, String>((ref, id) => ref.watch(billRepositoryProvider).watch(id));
 
+final trashProvider = StreamProvider.autoDispose<List<TrashEntry>>((ref) => ref.watch(trashRepositoryProvider).watch());
+
 final settingsProvider =
     StreamProvider<ShopSettings>((ref) => ref.watch(settingsRepositoryProvider).watch());
 
 /// Record counts for Settings. Refreshed each time the screen opens.
-final recordCountsProvider = FutureProvider.autoDispose<({int customers, int? prescriptions, int? bills})>((ref) async {
-  final customers = await ref.watch(customersProvider.future);
+final recordCountsProvider = FutureProvider.autoDispose<({int? customers, int? prescriptions, int? bills})>((ref) async {
+  final customers = await ref.watch(customerRepositoryProvider).count();
   final rx = await ref.watch(prescriptionRepositoryProvider).count();
   final bills = await ref.watch(billRepositoryProvider).count();
-  return (customers: customers.length, prescriptions: rx, bills: bills);
+  return (customers: customers, prescriptions: rx, bills: bills);
 });
 
 /// Figures for the dashboard, derived from targeted queries.

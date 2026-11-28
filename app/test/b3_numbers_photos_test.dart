@@ -51,6 +51,15 @@ class FakePhotoCloud implements PhotoCloud {
 
   @override
   Future<Uint8List> download(String fileId) async => uploads[fileId]!;
+
+  @override
+  Future<String> uploadFile(Uint8List bytes, String fileName, {required String mimeType, String folder = 'Exports'}) async {
+    final id = 'file${uploads.length + 1}';
+    uploads[id] = bytes;
+    names.add(fileName);
+    folders.add(folder);
+    return id;
+  }
 }
 
 void main() {

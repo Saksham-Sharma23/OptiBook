@@ -64,7 +64,7 @@ void main() {
       await addCustomer('Arjun', '9000000003');
       await settle();
 
-      final list = await customers.watchAll().first;
+      final list = await customers.watchPage().first;
       expect(list.map((c) => c.name), ['Arjun', 'Zoya']);
       expect((await customers.findByMobile('9000000002'))?.name, 'Zoya');
       expect(await customers.findByMobile('9999999999'), isNull);
@@ -213,7 +213,7 @@ void main() {
       await addCustomer('Private', '9000000012');
       await settle();
       final other = FirestoreCustomerRepository(db, const ShopSession(shopId: 'shopB', uid: 'x'));
-      expect(await other.watchAll().first, isEmpty);
+      expect(await other.watchPage().first, isEmpty);
     });
   });
 

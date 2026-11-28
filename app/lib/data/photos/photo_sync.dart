@@ -49,23 +49,25 @@ final photoCloudProvider = Provider<PhotoCloud>((ref) => GoogleDrivePhotoCloud(p
 
 final photoSyncProvider = NotifierProvider<PhotoSyncController, PhotoSyncState>(PhotoSyncController.new);
 
+/// Phone preference holding the upload queue (cleared on sign-out).
+const kPendingUploadsPref = 'pendingPhotoUploads';
+
 /// Upload queue, kept on the phone so photos survive app restarts and offline days.
 class PhotoSyncController extends Notifier<PhotoSyncState> {
-  static const _key = 'pendingPhotoUploads';
   List<PendingUpload> _memoryQueue = [];
 
   @override
   PhotoSyncState build() => PhotoSyncState(pending: _load().length);
 
   List<PendingUpload> _load() {
-    final raw = ref.read(prefsProvider)?.getString(_key);
+    final raw = ref.read(prefsProvider)?.getString(kPendingUploadsPref);
     if (raw == null) return [..._memoryQueue];
     return [for (final m in jsonDecode(raw) as List) PendingUpload.fromJson((m as Map).cast<String, dynamic>())];
   }
 
   Future<void> _store(List<PendingUpload> q) async {
     _memoryQueue = [...q];
-    await ref.read(prefsProvider)?.setString(_key, jsonEncode([for (final p in q) p.toJson()]));
+    await ref.read(prefsProvider)?.setString(kPendingUploadsPref, jsonEncode([for (final p in q) p.toJson()]));
     state = state.copyWith(pending: q.length);
   }
 

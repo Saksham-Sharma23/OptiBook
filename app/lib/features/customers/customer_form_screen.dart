@@ -144,6 +144,7 @@ class _CustomerFormScreenState extends ConsumerState<CustomerFormScreen> {
                     textCapitalization: TextCapitalization.words,
                     textInputAction: TextInputAction.next,
                     autofillHints: const [AutofillHints.name],
+                    inputFormatters: [LengthLimitingTextInputFormatter(100)],
                     decoration: const InputDecoration(labelText: 'Full name *'),
                     validator: (v) => (v == null || v.trim().length < 2) ? 'Enter the customer’s name' : null,
                   ),
@@ -169,6 +170,7 @@ class _CustomerFormScreenState extends ConsumerState<CustomerFormScreen> {
                           textInputAction: TextInputAction.next,
                           inputFormatters: [...digits, LengthLimitingTextInputFormatter(3)],
                           decoration: const InputDecoration(labelText: 'Age'),
+                          validator: (v) => (int.tryParse(v ?? '') ?? 0) > 120 ? 'Check the age' : null,
                         ),
                       ),
                       const SizedBox(width: Space.md),
@@ -176,6 +178,7 @@ class _CustomerFormScreenState extends ConsumerState<CustomerFormScreen> {
                         child: TextFormField(
                           controller: _city,
                           textCapitalization: TextCapitalization.words,
+                          inputFormatters: [LengthLimitingTextInputFormatter(60)],
                           decoration: const InputDecoration(labelText: 'City'),
                         ),
                       ),
@@ -209,13 +212,15 @@ class _CustomerFormScreenState extends ConsumerState<CustomerFormScreen> {
                               TextFormField(
                                 controller: _address,
                                 maxLines: 2,
+                                maxLength: 500,
                                 textCapitalization: TextCapitalization.sentences,
-                                decoration: const InputDecoration(labelText: 'Address'),
+                                decoration: const InputDecoration(labelText: 'Address', counterText: ''),
                               ),
                               const SizedBox(height: Space.md),
                               TextFormField(
                                 controller: _notes,
                                 maxLines: 3,
+                                maxLength: 500,
                                 textCapitalization: TextCapitalization.sentences,
                                 decoration: const InputDecoration(
                                   labelText: 'Private notes',

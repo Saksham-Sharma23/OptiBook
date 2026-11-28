@@ -1,6 +1,7 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../core/config.dart';
 import '../../core/motion.dart';
 import '../../core/theme.dart';
 import '../../data/auth/auth_controller.dart';
@@ -230,14 +231,14 @@ class _EmailSheetState extends ConsumerState<_EmailSheet> {
               autofillHints: [_register ? AutofillHints.newPassword : AutofillHints.password],
               decoration: InputDecoration(
                 labelText: 'Password',
-                helperText: _register ? 'At least 6 characters' : null,
+                helperText: _register ? 'At least ${AppConfig.minPasswordLength} characters, with letters and numbers' : null,
                 suffixIcon: IconButton(
                   tooltip: _showPassword ? 'Hide password' : 'Show password',
                   onPressed: () => setState(() => _showPassword = !_showPassword),
                   icon: Icon(_showPassword ? Icons.visibility_off_outlined : Icons.visibility_outlined),
                 ),
               ),
-              validator: (v) => (v == null || v.length < 6) ? 'Password must be at least 6 characters' : null,
+              validator: (v) => _register ? passwordProblem(v) : ((v == null || v.isEmpty) ? 'Enter your password' : null),
               onFieldSubmitted: (_) => _submit(),
             ),
             if (!_register)
@@ -257,4 +258,13 @@ class _EmailSheetState extends ConsumerState<_EmailSheet> {
       ),
     );
   }
+}
+
+/// Sign-up password rule (mirrors the Firebase password policy). Null when acceptable.
+String? passwordProblem(String? v) {
+  if (v == null || v.length < AppConfig.minPasswordLength) {
+    return 'Use at least ${AppConfig.minPasswordLength} characters';
+  }
+  if (!RegExp(r'[A-Za-z]').hasMatch(v) || !RegExp(r'\d').hasMatch(v)) return 'Use both letters and numbers';
+  return null;
 }

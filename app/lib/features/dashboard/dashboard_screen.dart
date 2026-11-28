@@ -19,8 +19,7 @@ class DashboardScreen extends ConsumerWidget {
     final t = context.tokens;
     final stats = ref.watch(dashboardStatsProvider);
     final shop = ref.watch(settingsProvider).value;
-    final bills = ref.watch(recentBillsProvider).value ?? const <Bill>[];
-    final recent = bills.take(5).toList();
+    final recent = ref.watch(latestBillsProvider).value ?? const <Bill>[];
 
     return PageScaffold(
       title: shop?.name ?? 'OptiBook',

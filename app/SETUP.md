@@ -1,0 +1,103 @@
+# OptiBook app: setup, builds and backend runbook
+
+## Environments
+
+| Flavor | Firebase project | Android package | App name | Use |
+|---|---|---|---|---|
+| `dev` | `optibook-4fe9f` | `com.optibook.optibook.dev` | OptiBook Dev | Development, fake data |
+| `prod` | `optibook-prod` (Firestore in **asia-south1**, delete-protected) | `com.optibook.optibook` | OptiBook | Real shops |
+
+Both can be installed on one phone side by side. A build without a flavor (web) talks to **dev** unless you pass `--dart-define=FLAVOR=prod`, so real data can't be reached by accident.
+
+```sh
+# Always pass the flavor's App Check token file, or App Check (once enforced) refuses the build.
+flutter run --flavor dev --dart-define-from-file=app_check.dev.json                   # day-to-day
+flutter run --flavor prod --release --dart-define-from-file=app_check.prod.json       # check against prod
+flutter build apk --flavor dev --release --dart-define-from-file=app_check.dev.json   # test build for our phones
+flutter build apk --flavor prod --release --dart-define-from-file=app_check.prod.json # APK for the shops
+flutter run -d chrome --web-port 5000                                                 # web, local (port allowed on the dev key)
+flutter build web --dart-define=FLAVOR=dev                                            # web
+```
+
+Per-flavor Firebase config, regenerated with FlutterFire CLI if a project changes:
+
+```sh
+flutterfire configure --project=optibook-4fe9f --platforms=android,web --android-package-name=com.optibook.optibook.dev --android-out=android/app/src/dev/google-services.json --out=lib/firebase_options_dev.dart --yes
+flutterfire configure --project=optibook-prod  --platforms=android,web --android-package-name=com.optibook.optibook     --android-out=android/app/src/prod/google-services.json --out=lib/firebase_options_prod.dart --yes
+```
+
+These files are identifiers, not secrets (Google designs them to ship inside the app). What protects the data is the security rules, App Check and the API-key restrictions below.
+
+## Release signing
+
+- **Upload key:** `C:\Users\saksh\.optibook-keys\optibook-upload.jks` (alias `upload`, RSA 4096, valid until ~2054).
+- **Passwords:** `android/key.properties` (git-ignored). A copy is in `C:\Users\saksh\.optibook-keys\key.properties.backup`.
+- **Back both up now** to a password manager or encrypted drive. The app is shared as an APK (not through Google Play), so **this key is the app's permanent identity**. If it's lost, installed copies can't be updated: every shop would have to uninstall and reinstall, losing anything not yet synced.
+- Prod release builds refuse to build without `key.properties`. Dev release builds use the debug key.
+- The prod Firebase app carries only release fingerprints. Google allows a package + SHA-1 pair in one OAuth client worldwide, and the debug key with `com.optibook.optibook` is already taken by the dev project's original app registration. So debug builds of prod can't use Google sign-in; use `--release` or email sign-in.
+- Upload key fingerprints (registered on the prod Firebase app):
+  - SHA-1 `9A:4B:8E:D7:5B:97:42:C5:3B:CD:6E:D0:6E:E9:D2:30:71:4A:F1:85`
+  - SHA-256 `F2:BF:B0:FA:B6:A6:7C:0C:AC:6A:36:4D:6C:90:46:7B:42:60:10:0C:66:94:AE:52:CE:39:8F:FF:CF:6E:28:9F`
+- R8 (shrink + obfuscate) is on for release builds. App-specific keep rules go in `android/app/proguard-rules.pro`.
+
+## Security rules
+
+`firebase/firestore.rules` (v2) validates every write: allowed keys, types and sizes; audit stamps (`updatedBy` = the caller, `updatedAt` = server time, `createdBy` fixed); counters only `+1`; permanent bill/Rx numbers; shop setup as one atomic batch by a verified account, one shop per account. The app's forms enforce the same limits (`kMaxBill*` in `bill.dart`, input lengths), so a save is never refused after the fact.
+
+```sh
+# Test (emulator), then deploy to both projects
+firebase emulators:exec --only firestore --project demo-optibook "npm --prefix firebase/rules-test test"
+firebase deploy --only firestore --project optibook-4fe9f
+firebase deploy --only firestore --project optibook-prod
+```
+
+**Live check** with only the public API key (what an attacker has). It creates a throwaway account, tries 8 attacks, then deletes the account. The last run (28 Nov 2026, dev) refused all 8. The script is kept outside the repo; ask Claude to re-run it after any rules change.
+
+## Console steps only the project owner can do
+
+Do these in order. ☐ marks what is still open on **28 Nov 2026**.
+
+### 1. Prod sign-in providers ✅ (28 Nov 2026; prod config regenerated)
+[Authentication → Sign-in method (prod)](https://console.firebase.google.com/project/optibook-prod/authentication/providers)
+1. Enable **Google** (set the support email) and **Email/Password**.
+2. Re-run the prod `flutterfire configure` command above. The prod `google-services.json` currently has no OAuth client, because Firebase creates one only when Google sign-in is enabled.
+3. Copy the new web client ID (`client_type: 3` in that file) into `Flavor.prod.googleWebClientId` in `lib/core/flavor.dart` (needed only for web).
+
+### 2. Password policy and email-enumeration protection ✅ (both projects, 28 Nov 2026; weak password refused in a live test)
+Authentication → Settings:
+- **Password policy:** require a minimum of 8 characters, lowercase, and a numeric character; set it to *enforce*. The app already asks for 8+ characters with letters and numbers.
+- **User actions → Email enumeration protection:** on. It is usually on by default for new projects, so check rather than assume.
+- **Sign-up quota:** about 100 sign-ups per hour, counted per IP address. This slows anyone scripting fake accounts; a real shop never comes close.
+- Enforcement mode **Require enforcement** (not "Notify"), minimum length 8, numeric character required. Leave "Force upgrade on sign-in" off.
+
+### 3. App Check ◐ (28 Nov 2026: Play Integrity registered on prod; debug tokens added, prod "release APK", dev "dev phones". Next: reinstall, watch metrics for a week, enforce)
+The app is shared as an APK, not through Google Play, so it can't use Play Integrity. Instead each flavor has one **debug token** (a secret UUID) compiled into its builds, in the git-ignored files `app_check.dev.json` and `app_check.prod.json`. Back those up with the signing key.
+1. **Prod:** [App Check (prod)](https://console.firebase.google.com/project/optibook-prod/appcheck) → **Apps** → the **⋮** menu next to *OptiBook Android* → **Manage debug tokens** → **Add debug token**. Name it `shop APK` and paste the value from `app_check.prod.json`. Save.
+   - If the ⋮ menu isn't there yet, first click **Register** on the app and choose Play Integrity (it does no harm), then come back.
+2. **Dev:** the same in [App Check (dev)](https://console.firebase.google.com/project/optibook-4fe9f/appcheck) for *OptiBook Dev Android*, with the value from `app_check.dev.json`.
+3. Rebuild and reinstall the apps with the commands at the top of this file (always with `--dart-define-from-file`).
+4. Wait about a week, then open **App Check → APIs → Cloud Firestore**. When verified requests are close to 100%, click **Enforce**. Do dev first, then prod. Enforcing earlier blocks any phone still on an old build.
+5. **Limits of this approach:** the token is inside the APK, so someone who gets the APK file can extract it. Share the APK only with your shops. If it leaks, delete the token in the console, put a new UUID in the json file, and reinstall on the shops' phones. If you publish on Google Play later, build with `--dart-define=APP_CHECK=play` and register Play Integrity instead; that is much stronger.
+6. **Web:** create a reCAPTCHA v3 key and build with `--dart-define=RECAPTCHA_SITE_KEY=…`. Web is unprotected by App Check until then.
+
+### 4. Restrict the API keys ✅ (both projects, 28 Nov 2026; PC scripts blocked on all four keys in a live test)
+[Google Cloud → APIs & Services → Credentials](https://console.cloud.google.com/apis/credentials?project=optibook-prod)
+- **Android key:** Application restriction *Android apps* → add `com.optibook.optibook` with the upload-key SHA-1 and the Play App Signing SHA-1. For dev, use `com.optibook.optibook.dev` with the debug SHA-1 (`69:9F:03:23:4F:0A:A4:2F:D9:33:83:0D:D0:40:5A:EC:74:6D:E7:BB`).
+- **Browser key:** *Websites* → prod: `https://optibook-prod.firebaseapp.com/*` and `https://optibook-prod.web.app/*` only (add your own domain later). Dev: `https://optibook-4fe9f.firebaseapp.com/*`, `https://optibook-4fe9f.web.app/*` and `http://localhost:5000/*`. Wildcard ports aren't accepted, so run web locally with `flutter run -d chrome --web-port 5000`.
+- **API restrictions** (both keys): Cloud Firestore API, Identity Toolkit API, Token Service API, Firebase Installations API, Firebase App Check API. Add others only if a feature needs them.
+- Test sign-in and a bill save on a phone right after each change. A wrong SHA breaks sign-in.
+
+### 5. Plan: stay on Spark (free) ✅ decided 28 Nov 2026
+No card, no Blaze. On Spark, going over a daily quota is **refused, never billed**, so a surprise bill is impossible. What that means in practice:
+- **Risk:** if the shared daily quota (50,000 reads, 20,000 writes, 1 GiB stored) runs out, every shop's saves fail until midnight Pacific time (about 1:30 PM IST). The defences are the rules v2 checks, the **sign-up quota** (step 2), and **App Check enforcement** (step 3).
+- **Not available on Spark:** Cloud Functions (so no server-side per-shop write limits, server-assigned invoice numbers or scheduled backups), budget alerts, and Firestore managed exports.
+- **Watch usage by hand:** open [Firestore → Usage (prod)](https://console.firebase.google.com/project/optibook-prod/firestore/databases/-default-/usage) once a week. If reads pass about 35,000 a day, revisit the plan.
+
+### 6. Google Play: not planned (28 Nov 2026)
+The app is shared as a signed APK (`flutter build apk --flavor prod --release ...`). Shops install it with "Install unknown apps" allowed for the app they open it with (Files, WhatsApp). To publish later: create the Play Console app, enroll in Play App Signing, add the Play signing SHA-1/SHA-256 to the prod Firebase app and the Android API key, then switch App Check to Play Integrity (step 3, point 5).
+
+## Device data and privacy
+
+- **Sign-out** wipes this phone: the Firestore offline cache (`terminate` + `clearPersistence`), the photo folders (`rx_photos`, `drive_photos`), the upload queue and the Drive folder ids. Before signing out, Settings warns if changes or photos haven't reached the cloud yet.
+- Backups are off: `allowBackup=false` and `data_extraction_rules.xml` keep customer data out of Google cloud backups and device-to-device transfers.
+- **Settings → Privacy → Hide in recent apps** sets `FLAG_SECURE`: it blanks the app in the task switcher and blocks screenshots. Off by default, because shops often screenshot bills.

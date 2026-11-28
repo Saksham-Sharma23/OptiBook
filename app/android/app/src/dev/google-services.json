@@ -41,6 +41,43 @@
           ]
         }
       }
+    },
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:534704218359:android:b5a9699da781173abe33f2",
+        "android_client_info": {
+          "package_name": "com.optibook.optibook.dev"
+        }
+      },
+      "oauth_client": [
+        {
+          "client_id": "534704218359-004flgpcfae1j7n74rrreu661vlms97g.apps.googleusercontent.com",
+          "client_type": 1,
+          "android_info": {
+            "package_name": "com.optibook.optibook.dev",
+            "certificate_hash": "699f03234f0aa42fd933830dd0405aec746de7bb"
+          }
+        },
+        {
+          "client_id": "534704218359-u9s40kccm2q23m01bv70hicrpkudq4l9.apps.googleusercontent.com",
+          "client_type": 3
+        }
+      ],
+      "api_key": [
+        {
+          "current_key": "AIzaSyBAWMm4799T9rwitv8Wp5rgilIKqvvs1lc"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": [
+            {
+              "client_id": "534704218359-u9s40kccm2q23m01bv70hicrpkudq4l9.apps.googleusercontent.com",
+              "client_type": 3
+            }
+          ]
+        }
+      }
     }
   ],
   "configuration_version": "1"

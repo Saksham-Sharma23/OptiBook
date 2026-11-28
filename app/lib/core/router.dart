@@ -6,6 +6,7 @@ import '../data/auth/auth_controller.dart';
 import '../features/auth/login_screen.dart';
 import '../features/auth/shop_setup_screen.dart';
 import '../features/auth/splash_screen.dart';
+import '../features/auth/verify_email_screen.dart';
 import 'motion.dart';
 import 'theme.dart';
 
@@ -20,18 +21,21 @@ import '../features/dashboard/dashboard_screen.dart';
 import '../features/prescriptions/prescription_detail_screen.dart';
 import '../features/prescriptions/prescription_form_screen.dart';
 import '../features/prescriptions/prescriptions_screen.dart';
+import '../features/settings/delete_shop_screen.dart';
 import '../features/settings/settings_screen.dart';
 import '../features/settings/shop_profile_screen.dart';
+import '../features/settings/trash_screen.dart';
 
 final _rootKey = GlobalKey<NavigatorState>();
 
-const _authPages = {'/splash', '/login', '/setup'};
+const _authPages = {'/splash', '/login', '/verify', '/setup'};
 
 /// Sends people to the right place for their sign-in stage.
 String? _redirect(AuthStage stage, String location) {
   final target = switch (stage) {
     AuthLoading() => '/splash',
     SignedOut() => '/login',
+    NeedsVerification() => '/verify',
     NeedsShop() => '/setup',
     SignedIn() || DemoMode() => null,
   };
@@ -60,6 +64,7 @@ final routerProvider = Provider<GoRouter>((ref) {
     routes: [
       _page('/splash', (_) => const SplashScreen()),
       _page('/login', (_) => const LoginScreen()),
+      _page('/verify', (_) => const VerifyEmailScreen()),
       _page('/setup', (_) => const ShopSetupScreen()),
       StatefulShellRoute.indexedStack(
         builder: (context, state, shell) => _Shell(shell: shell),
@@ -124,6 +129,8 @@ final routerProvider = Provider<GoRouter>((ref) {
       _page('/calculator', (_) => const CalculatorScreen()),
       _page('/settings', (_) => const SettingsScreen()),
       _page('/settings/shop', (_) => const ShopProfileScreen()),
+      _page('/settings/trash', (_) => const TrashScreen()),
+      _page('/settings/delete-shop', (_) => const DeleteShopScreen()),
     ],
   );
   ref.onDispose(() {

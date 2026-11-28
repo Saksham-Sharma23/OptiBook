@@ -52,6 +52,8 @@ dependencies:
   local_auth: ^3.0.2
   shared_preferences: ^2.5.6
   http: ^1.6.0
+  firebase_app_check: ^0.5.2
+  archive: ^4.7.1
 
 dev_dependencies:
   flutter_test:

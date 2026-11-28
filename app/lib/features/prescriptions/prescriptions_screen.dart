@@ -7,6 +7,8 @@ import '../../core/motion.dart';
 import '../../core/theme.dart';
 import '../../data/models/prescription.dart';
 import '../../data/providers.dart';
+import '../../data/repositories/repositories.dart' show kPageSize;
+import '../../data/search.dart';
 import '../../widgets/common.dart';
 import '../../widgets/photos.dart';
 import '../../widgets/power_grid.dart';
@@ -19,8 +21,23 @@ class PrescriptionsScreen extends ConsumerStatefulWidget {
 }
 
 class _PrescriptionsScreenState extends ConsumerState<PrescriptionsScreen> {
+  final _debounce = Debouncer();
+  final _sticky = StickyValue<List<Prescription>>();
   String _query = '';
   DateTimeRange? _range;
+  int _limit = kPageSize;
+
+  @override
+  void dispose() {
+    _debounce.dispose();
+    super.dispose();
+  }
+
+  void _setRange(DateTimeRange? r) {
+    _range = r;
+    _limit = kPageSize;
+    _sticky.reset();
+  }
 
   bool _inRange(Prescription rx) {
     if (_range == null) return true;
@@ -35,13 +52,18 @@ class _PrescriptionsScreenState extends ConsumerState<PrescriptionsScreen> {
       lastDate: DateTime.now(),
       initialDateRange: _range,
     );
-    if (r != null) setState(() => _range = r);
+    if (r != null) setState(() => _setRange(r));
   }
 
   @override
   Widget build(BuildContext context) {
     final t = context.tokens;
-    final rxs = ref.watch(recentPrescriptionsProvider);
+    final searching = searchToken(_query) != null;
+    // A search looks through every prescription (then the date range applies);
+    // otherwise one page of the newest, from the server, within the range.
+    final rxs = _sticky.keep(searching
+        ? ref.watch(prescriptionSearchProvider(_query))
+        : ref.watch(recentPrescriptionsProvider((limit: _limit, from: _range?.start, to: _range?.end))));
     return PageScaffold(
       title: 'Prescriptions',
       actions: [
@@ -58,7 +80,12 @@ class _PrescriptionsScreenState extends ConsumerState<PrescriptionsScreen> {
         label: const Text('New Rx'),
       ),
       slivers: [
-        PagePad(child: SearchField(hint: 'Name, mobile or RX number', onChanged: (v) => setState(() => _query = v))),
+        PagePad(
+          child: SearchField(
+            hint: 'Name, mobile or RX number',
+            onChanged: (v) => _debounce(() => setState(() => _query = v)),
+          ),
+        ),
         if (_range != null)
           PagePad(
             top: Space.md,
@@ -66,29 +93,33 @@ class _PrescriptionsScreenState extends ConsumerState<PrescriptionsScreen> {
               children: [
                 Text('${formatDate(_range!.start)} – ${formatDate(_range!.end)}', style: context.text.labelMedium),
                 const Spacer(),
-                TextButton(onPressed: () => setState(() => _range = null), child: const Text('Clear')),
+                TextButton(onPressed: () => setState(() => _setRange(null)), child: const Text('Clear')),
               ],
             ),
           ),
         AsyncSliver(
           value: rxs,
           builder: (list) {
-            final shown = list.where((r) => r.matches(_query) && _inRange(r)).toList();
+            final shown = list.where(_inRange).toList();
+            final filtered = searching || _range != null;
             if (shown.isEmpty) {
               return SliverToBoxAdapter(
                 child: EmptyState(
                   icon: Icons.remove_red_eye_outlined,
-                  title: list.isEmpty ? 'No prescriptions yet' : 'Nothing found',
-                  message: list.isEmpty ? 'Record a customer’s eye power with “New Rx”.' : 'Try another name or date range.',
+                  title: filtered ? 'Nothing found' : 'No prescriptions yet',
+                  message: filtered ? 'Try another name or date range.' : 'Record a customer’s eye power with “New Rx”.',
                 ),
               );
             }
+            final more = !searching && list.length >= _limit;
             return SliverPadding(
               padding: const EdgeInsets.fromLTRB(Space.page, Space.lg, Space.page, 0),
               sliver: SliverList.separated(
-                itemCount: shown.length,
+                itemCount: shown.length + (more ? 1 : 0),
                 separatorBuilder: (_, _) => const SizedBox(height: Space.md),
-                itemBuilder: (_, i) => FadeSlideIn(key: ValueKey(shown[i].id), index: i, child: RxCard(rx: shown[i])),
+                itemBuilder: (_, i) => i == shown.length
+                    ? ShowMoreButton(onPressed: () => setState(() => _limit += kPageSize))
+                    : FadeSlideIn(key: ValueKey(shown[i].id), index: i, child: RxCard(rx: shown[i])),
               ),
             );
           },
