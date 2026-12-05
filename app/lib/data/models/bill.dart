@@ -1,4 +1,8 @@
+import 'dart:convert';
+import 'dart:math';
+
 import '../search.dart';
+import 'parse.dart';
 
 /// Search keywords of a bill or prescription: the customer's name and mobile, and its number.
 /// Also used to patch copies when a customer is renamed or a number becomes permanent.
@@ -18,6 +22,31 @@ String dayKey(DateTime d) =>
 const kMaxBillItems = 100;
 const kMaxBillPayments = 50;
 const kMaxBillTotal = 100000000.0;
+
+/// The fields a person edits on a bill. Changing any of them bumps [Bill.version], so an
+/// edit made from an out-of-date copy (another phone changed the bill first) is refused
+/// by the cloud instead of silently undoing the other change. Payments are not among
+/// them: each payment is stored under its own id, so two phones can add payments to
+/// the same bill at once and both are kept. Keep in step with billEditKeys() in
+/// firebase/firestore.rules.
+const kBillEditFields = [
+  'customerId',
+  'prescriptionId',
+  'date',
+  'items',
+  'discountType',
+  'discountValue',
+  'status',
+  'deliveryDate',
+  'terms',
+  'notes',
+];
+
+const _idChars = 'abcdefghijkmnopqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+final _random = Random.secure();
+
+/// A new payment id, unique enough that two phones never pick the same one.
+String newPaymentId() => List.generate(12, (_) => _idChars[_random.nextInt(_idChars.length)]).join();
 
 enum ItemCategory {
   frame('Frame'),
@@ -53,12 +82,7 @@ enum PaymentMode {
 enum DiscountType { flat, percent }
 
 class BillItem {
-  const BillItem({
-    required this.name,
-    this.category = ItemCategory.frame,
-    this.qty = 1,
-    required this.rate,
-  });
+  const BillItem({required this.name, this.category = ItemCategory.frame, this.qty = 1, required this.rate});
 
   final String name;
   final ItemCategory category;
@@ -67,32 +91,55 @@ class BillItem {
 
   double get amount => qty * rate;
 
-  Map<String, dynamic> toMap() =>
-      {'name': name, 'category': category.name, 'qty': qty, 'rate': rate};
+  Map<String, dynamic> toMap() => {'name': name, 'category': category.name, 'qty': qty, 'rate': rate};
 
   factory BillItem.fromMap(Map<String, dynamic> m) => BillItem(
-        name: m['name'] as String,
-        category: ItemCategory.values.byName(m['category'] as String? ?? 'frame'),
-        qty: m['qty'] as int? ?? 1,
-        rate: (m['rate'] as num).toDouble(),
-      );
+    name: str(m['name']),
+    category: enumOr(ItemCategory.values, m['category'], ItemCategory.frame),
+    qty: intOr(m['qty'], 1),
+    rate: numOr(m['rate']),
+  );
 }
 
 class Payment {
-  const Payment({required this.amount, this.mode = PaymentMode.cash, required this.date});
+  Payment({String? id, required this.amount, this.mode = PaymentMode.cash, required this.date})
+    : id = id ?? newPaymentId();
 
+  /// Key of this payment in the bill's `payments` map.
+  final String id;
   final double amount;
   final PaymentMode mode;
   final DateTime date;
 
-  Map<String, dynamic> toMap() =>
-      {'amount': amount, 'mode': mode.name, 'date': date.toIso8601String()};
+  /// Stored under [id], so the id itself isn't repeated inside.
+  Map<String, dynamic> toMap() => {'amount': amount, 'mode': mode.name, 'date': date.toIso8601String()};
 
-  factory Payment.fromMap(Map<String, dynamic> m) => Payment(
-        amount: (m['amount'] as num).toDouble(),
-        mode: PaymentMode.values.byName(m['mode'] as String? ?? 'cash'),
-        date: DateTime.parse(m['date'] as String),
-      );
+  factory Payment.fromMap(String id, Map<String, dynamic> m) => Payment(
+    id: id,
+    amount: numOr(m['amount']),
+    mode: enumOr(PaymentMode.values, m['mode'], PaymentMode.cash),
+    // A payment with no readable date still counts towards the balance.
+    date: dateOrNull(m['date']) ?? DateTime.fromMillisecondsSinceEpoch(0),
+  );
+
+  /// Payments stored as `{id: payment}` (now), or as a list (bills saved before
+  /// payment ids). List entries get ids from their position, so every phone reading
+  /// the same old bill gives them the same ids. Oldest first.
+  static List<Payment> listFrom(Object? stored) {
+    final out = <Payment>[];
+    if (stored is Map) {
+      for (final e in stored.entries) {
+        final m = mapOrNull(e.value);
+        if (m != null) out.add(Payment.fromMap('${e.key}', m));
+      }
+    } else {
+      final list = maps(stored);
+      for (var i = 0; i < list.length; i++) {
+        out.add(Payment.fromMap('p$i', list[i]));
+      }
+    }
+    return out..sort((a, b) => a.date != b.date ? a.date.compareTo(b.date) : a.id.compareTo(b.id));
+  }
 }
 
 class Bill {
@@ -112,6 +159,7 @@ class Bill {
     this.deliveryDate,
     this.terms = const [],
     this.notes = '',
+    this.version = 0,
   });
 
   final String id;
@@ -129,6 +177,9 @@ class Bill {
   final DateTime? deliveryDate;
   final List<String> terms;
   final String notes; // private
+
+  /// Goes up by one with every edit of the [kBillEditFields] (see there).
+  final int version;
 
   double get subtotal => items.fold(0, (s, i) => s + i.amount);
 
@@ -181,32 +232,34 @@ class Bill {
       deliveryDate: deliveryDate != null ? deliveryDate() : this.deliveryDate,
       terms: terms ?? this.terms,
       notes: notes ?? this.notes,
+      version: version,
     );
   }
 
   Map<String, dynamic> toMap() => {
-        'billNo': billNo,
-        'customerId': customerId,
-        'customerName': customerName,
-        'customerMobile': customerMobile,
-        'prescriptionId': prescriptionId,
-        'date': date.toIso8601String(),
-        'items': items.map((i) => i.toMap()).toList(),
-        'discountType': discountType.name,
-        'discountValue': discountValue,
-        'payments': payments.map((p) => p.toMap()).toList(),
-        'status': status.name,
-        'deliveryDate': deliveryDate?.toIso8601String(),
-        'terms': terms,
-        'notes': notes,
-        // Derived fields stored so the backend can query without loading every bill.
-        'total': total,
-        'balance': balance,
-        'hasDue': hasDue,
-        'dateDay': dayKey(date),
-        'paymentDays': payments.map((p) => dayKey(p.date)).toSet().toList(),
-        'keywords': keywords,
-      };
+    'billNo': billNo,
+    'customerId': customerId,
+    'customerName': customerName,
+    'customerMobile': customerMobile,
+    'prescriptionId': prescriptionId,
+    'date': date.toIso8601String(),
+    'items': items.map((i) => i.toMap()).toList(),
+    'discountType': discountType.name,
+    'discountValue': discountValue,
+    'payments': {for (final p in payments) p.id: p.toMap()},
+    'status': status.name,
+    'deliveryDate': deliveryDate?.toIso8601String(),
+    'terms': terms,
+    'notes': notes,
+    'version': version,
+    // Derived fields stored so the backend can query without loading every bill.
+    'total': total,
+    'balance': balance,
+    'hasDue': hasDue,
+    'dateDay': dayKey(date),
+    'paymentDays': payments.map((p) => dayKey(p.date)).toSet().toList(),
+    'keywords': keywords,
+  };
 
   /// Created on [day] or received a payment on [day].
   bool activeOn(DateTime day) {
@@ -216,26 +269,113 @@ class Bill {
 
   bool get isOpenOrder => status == OrderStatus.ordered || status == OrderStatus.inLab || status == OrderStatus.ready;
 
-  factory Bill.fromMap(String id, Map<String, dynamic> m) => Bill(
-        id: id,
-        billNo: m['billNo'] as String? ?? '',
-        customerId: m['customerId'] as String,
-        customerName: m['customerName'] as String? ?? '',
-        customerMobile: m['customerMobile'] as String? ?? '',
-        prescriptionId: m['prescriptionId'] as String?,
-        date: DateTime.parse(m['date'] as String),
-        items: [
-          for (final i in m['items'] as List? ?? const []) BillItem.fromMap(i as Map<String, dynamic>)
-        ],
-        discountType: DiscountType.values.byName(m['discountType'] as String? ?? 'flat'),
-        discountValue: (m['discountValue'] as num? ?? 0).toDouble(),
-        payments: [
-          for (final p in m['payments'] as List? ?? const []) Payment.fromMap(p as Map<String, dynamic>)
-        ],
-        status: OrderStatus.values.byName(m['status'] as String? ?? 'ordered'),
-        deliveryDate:
-            m['deliveryDate'] == null ? null : DateTime.parse(m['deliveryDate'] as String),
-        terms: List<String>.from(m['terms'] as List? ?? const []),
-        notes: m['notes'] as String? ?? '',
-      );
+  /// Reads a stored bill. Throws [BadRecord] only if it has no customer or date;
+  /// anything else wrong or unknown falls back to a default.
+  factory Bill.fromMap(String id, Map<String, dynamic> m) {
+    final customerId = str(m['customerId']);
+    if (customerId.isEmpty) throw BadRecord('Bill $id has no customer');
+    return Bill(
+      id: id,
+      billNo: str(m['billNo']),
+      customerId: customerId,
+      customerName: str(m['customerName']),
+      customerMobile: str(m['customerMobile']),
+      prescriptionId: strOrNull(m['prescriptionId']),
+      date: requiredDate(m['date'], 'Bill $id'),
+      items: readEach(maps(m['items']), BillItem.fromMap),
+      discountType: enumOr(DiscountType.values, m['discountType'], DiscountType.flat),
+      discountValue: numOr(m['discountValue']),
+      payments: Payment.listFrom(m['payments']),
+      // An unknown status (from a newer app) shows as Ordered here, but is never
+      // written back unless someone changes it: saving sends only changed fields.
+      status: enumOr(OrderStatus.values, m['status'], OrderStatus.ordered),
+      deliveryDate: dateOrNull(m['deliveryDate']),
+      terms: strings(m['terms']),
+      notes: str(m['notes']),
+      version: intOr(m['version']),
+    );
+  }
+}
+
+/// What changed between the copy a screen started from ([original]) and the bill it
+/// wants to save ([next]). Saving writes only this, so a change from one phone never
+/// rewrites what another phone changed in the meantime (see [kBillEditFields]).
+class BillPatch {
+  BillPatch._(this.fields, this.added, this.removed, this.version);
+
+  /// Changed top-level fields, as stored by [Bill.toMap] (model form, ISO dates).
+  final Map<String, Object?> fields;
+
+  /// Payments to store under their ids, and ids of payments to remove.
+  final List<Payment> added;
+  final List<String> removed;
+
+  /// The version to write: one more than [original]'s if an edit field changed,
+  /// otherwise null (leave it alone).
+  final int? version;
+
+  bool get isEmpty => fields.isEmpty && added.isEmpty && removed.isEmpty;
+
+  factory BillPatch(Bill original, Bill next) {
+    final before = original.toMap();
+    final after = next.toMap();
+    final fields = <String, Object?>{};
+    for (final k in [...kBillEditFields, 'customerName', 'customerMobile', 'keywords', 'dateDay']) {
+      if (jsonEncode(before[k]) != jsonEncode(after[k])) fields[k] = after[k];
+    }
+    final oldIds = {for (final p in original.payments) p.id};
+    final newIds = {for (final p in next.payments) p.id};
+    final edited = fields.keys.any(kBillEditFields.contains);
+    return BillPatch._(
+      fields,
+      [
+        for (final p in next.payments)
+          if (!oldIds.contains(p.id)) p,
+      ],
+      [
+        for (final id in oldIds)
+          if (!newIds.contains(id)) id,
+      ],
+      edited ? original.version + 1 : null,
+    );
+  }
+
+  /// [current] (the latest stored copy) with this patch applied: what the cloud will
+  /// hold once the write lands. Payments added elsewhere in the meantime are kept.
+  Bill applyTo(Bill current) {
+    final m = current.toMap()..addAll(fields);
+    final payments = {for (final p in current.payments) p.id: p}
+      ..removeWhere((id, _) => removed.contains(id))
+      ..addAll({for (final p in added) p.id: p});
+    m['payments'] = {for (final p in payments.values) p.id: p.toMap()};
+    if (version != null) m['version'] = version;
+    return Bill.fromMap(current.id, m);
+  }
+}
+
+/// The derived fields stored with a bill (see [Bill.toMap]) differ from what its own
+/// items and payments add up to. Happens when two phones changed it at the same time;
+/// [stored] is the raw document in model form.
+bool billTotalsStale(Bill b, Map<String, dynamic> stored) {
+  bool off(Object? v, double want) {
+    final n = numOrNull(v);
+    return n == null || (n - want).abs() > 0.009;
+  }
+
+  final days = {for (final p in b.payments) dayKey(p.date)};
+  final storedDays = strings(stored['paymentDays']).toSet();
+  return off(stored['total'], b.total) ||
+      off(stored['balance'], b.balance) ||
+      stored['hasDue'] != b.hasDue ||
+      days.length != storedDays.length ||
+      !storedDays.containsAll(days);
+}
+
+/// The bill was edited elsewhere after this copy was loaded (demo and tests only; the
+/// cloud refuses such a write with permission-denied, reported by WriteTracker).
+class BillConflict implements Exception {
+  const BillConflict();
+
+  @override
+  String toString() => 'This bill was changed on another phone. Open it again and redo your change.';
 }

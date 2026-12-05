@@ -22,6 +22,8 @@ plugins {
     id("com.android.application") version "9.3.1" apply false
     // START: FlutterFire Configuration
     id("com.google.gms.google-services") version("4.4.4") apply false
+    // Crash reports (Firebase Crashlytics): adds the build id and uploads R8 mapping files.
+    id("com.google.firebase.crashlytics") version("3.0.6") apply false
     // END: FlutterFire Configuration
     id("org.jetbrains.kotlin.android") version "2.4.20" apply false
 }

@@ -33,8 +33,7 @@ class _Collection<T> {
   }
 
   /// Emits the current query result on listen, then after every change.
-  Stream<List<T>> watch(List<T> Function(List<T>) query) =>
-      _watchChanges(_changes.stream, () => query(values));
+  Stream<List<T>> watch(List<T> Function(List<T>) query) => _watchChanges(_changes.stream, () => query(values));
 }
 
 Stream<R> _watchChanges<R>(Stream<Object?> changes, R Function() read) {
@@ -75,15 +74,17 @@ List<T> _search<T>(List<T> items, String query, List<String> Function(T) keyword
 
 void _trash(MemoryDatabase db, String collection, String id, Map<String, dynamic> data, String groupId) {
   final label = trashLabel(collection, id, data);
-  db.trash.put(TrashEntry(
-    id: id,
-    collection: collection,
-    groupId: groupId,
-    title: label.title,
-    subtitle: label.subtitle,
-    deletedAt: DateTime.now(),
-    data: data,
-  ));
+  db.trash.put(
+    TrashEntry(
+      id: id,
+      collection: collection,
+      groupId: groupId,
+      title: label.title,
+      subtitle: label.subtitle,
+      deletedAt: DateTime.now(),
+      data: data,
+    ),
+  );
 }
 
 class MemoryCustomerRepository implements CustomerRepository {
@@ -220,6 +221,10 @@ class MemoryPrescriptionRepository implements PrescriptionRepository {
 
   @override
   Future<int> finalizePendingNumbers() async => 0; // demo data is never offline
+
+  @override
+  Future<String?> previewNextNumber() async =>
+      '${db.settings.rxPrefix}-${(db.rxCounter + 1).toString().padLeft(4, '0')}';
 }
 
 class MemoryBillRepository implements BillRepository {
@@ -257,13 +262,25 @@ class MemoryBillRepository implements BillRepository {
   Future<Bill?> get(String id) async => db.bills[id];
 
   @override
-  Future<Bill> save(Bill bill) async {
-    var saved = bill;
+  Future<Bill> save(Bill bill, {Bill? original}) async {
     if (bill.id.isEmpty) {
       db.billCounter++;
       final no = '${db.settings.billPrefix}-${db.billCounter.toString().padLeft(4, '0')}';
-      saved = Bill.fromMap(newId(), bill.toMap()..['billNo'] = no);
+      final saved = Bill.fromMap(newId(), bill.toMap()..['billNo'] = no);
+      db.bills.put(saved);
+      return saved;
     }
+    // Same rules as the cloud: only what changed is applied, and an edit made from an
+    // out-of-date copy is refused (see firestore.rules, billVersionOk).
+    if (original == null) throw ArgumentError('Updating a bill needs the copy it was changed from');
+    final current = db.bills[bill.id];
+    if (current == null) throw StateError('Bill ${bill.billNo} no longer exists');
+    final patch = BillPatch(original, bill);
+    if (patch.isEmpty) return current;
+    if (patch.version != null && current.version != original.version) {
+      throw const BillConflict();
+    }
+    final saved = patch.applyTo(current);
     db.bills.put(saved);
     return saved;
   }
@@ -287,6 +304,10 @@ class MemoryBillRepository implements BillRepository {
 
   @override
   Future<int> finalizePendingNumbers() async => 0;
+
+  @override
+  Future<String?> previewNextNumber() async =>
+      '${db.settings.billPrefix}-${(db.billCounter + 1).toString().padLeft(4, '0')}';
 }
 
 class MemoryTrashRepository implements TrashRepository {
@@ -296,8 +317,7 @@ class MemoryTrashRepository implements TrashRepository {
   List<TrashEntry> _group(String groupId) => db.trash.values.where((e) => e.groupId == groupId).toList();
 
   @override
-  Stream<List<TrashEntry>> watch() =>
-      db.trash.watch((l) => l..sort((a, b) => b.deletedAt.compareTo(a.deletedAt)));
+  Stream<List<TrashEntry>> watch() => db.trash.watch((l) => l..sort((a, b) => b.deletedAt.compareTo(a.deletedAt)));
 
   @override
   Future<void> restore(String groupId) async {
@@ -406,8 +426,16 @@ void seedDemoData(MemoryDatabase db) {
     db.customers.put(c);
   }
 
-  Prescription rx(int n, Customer c, int ago, EyePower r, EyePower l,
-      {double? ipd = 62, String checkedBy = 'Self', RxSource source = RxSource.inShop}) {
+  Prescription rx(
+    int n,
+    Customer c,
+    int ago,
+    EyePower r,
+    EyePower l, {
+    double? ipd = 62,
+    String checkedBy = 'Self',
+    RxSource source = RxSource.inShop,
+  }) {
     db.rxCounter = n;
     return Prescription(
       id: 'rx$n',
@@ -427,13 +455,28 @@ void seedDemoData(MemoryDatabase db) {
   }
 
   final rxs = [
-    rx(1, customers[0], 400, const EyePower(sph: 1.00, cyl: -0.50, axis: 90, add: 2.00),
-        const EyePower(sph: 1.25, cyl: -0.75, axis: 85, add: 2.00)),
-    rx(2, customers[0], 3, const EyePower(sph: 1.25, cyl: -0.50, axis: 90, add: 2.25),
-        const EyePower(sph: 1.50, cyl: -0.75, axis: 80, add: 2.25)),
-    rx(3, customers[1], 10, const EyePower(sph: -2.00, cyl: -0.75, axis: 180, va: '6/6'),
-        const EyePower(sph: -2.25, cyl: -0.50, axis: 170, va: '6/6'),
-        source: RxSource.doctor),
+    rx(
+      1,
+      customers[0],
+      400,
+      const EyePower(sph: 1.00, cyl: -0.50, axis: 90, add: 2.00),
+      const EyePower(sph: 1.25, cyl: -0.75, axis: 85, add: 2.00),
+    ),
+    rx(
+      2,
+      customers[0],
+      3,
+      const EyePower(sph: 1.25, cyl: -0.50, axis: 90, add: 2.25),
+      const EyePower(sph: 1.50, cyl: -0.75, axis: 80, add: 2.25),
+    ),
+    rx(
+      3,
+      customers[1],
+      10,
+      const EyePower(sph: -2.00, cyl: -0.75, axis: 180, va: '6/6'),
+      const EyePower(sph: -2.25, cyl: -0.50, axis: 170, va: '6/6'),
+      source: RxSource.doctor,
+    ),
     rx(4, customers[2], 1, const EyePower(sph: -0.75), const EyePower(sph: -1.00, cyl: -0.25, axis: 10)),
     rx(5, customers[3], 0, const EyePower(sph: 2.50, add: 2.75), const EyePower(sph: 2.75, add: 2.75)),
   ];
@@ -441,8 +484,16 @@ void seedDemoData(MemoryDatabase db) {
     db.prescriptions.put(r);
   }
 
-  Bill bill(int n, Customer c, int ago, List<BillItem> items, List<Payment> pays, OrderStatus st,
-      {String? rxId, double discount = 0}) {
+  Bill bill(
+    int n,
+    Customer c,
+    int ago,
+    List<BillItem> items,
+    List<Payment> pays,
+    OrderStatus st, {
+    String? rxId,
+    double discount = 0,
+  }) {
     db.billCounter = n;
     return Bill(
       id: 'b$n',
@@ -462,37 +513,67 @@ void seedDemoData(MemoryDatabase db) {
   }
 
   final bills = [
-    bill(1, customers[0], 400, const [
-      BillItem(name: 'Metal frame', rate: 1200),
-      BillItem(name: 'Progressive lens', category: ItemCategory.lens, qty: 2, rate: 1500),
-    ], [
-      Payment(amount: 4200, date: daysAgo(400)),
-    ], OrderStatus.delivered, rxId: 'rx1'),
-    bill(2, customers[0], 3, const [
-      BillItem(name: 'Titan rimless frame', rate: 2500),
-      BillItem(name: 'Progressive blue-cut lens', category: ItemCategory.lens, qty: 2, rate: 2200),
-    ], [
-      Payment(amount: 3000, mode: PaymentMode.upi, date: daysAgo(3)),
-    ], OrderStatus.inLab, rxId: 'rx2', discount: 400),
-    bill(3, customers[1], 10, const [
-      BillItem(name: 'Acetate frame', rate: 1800),
-      BillItem(name: 'Anti-glare lens', category: ItemCategory.lens, qty: 2, rate: 800),
-      BillItem(name: 'Eye test', category: ItemCategory.service, rate: 100),
-    ], [
-      Payment(amount: 2000, date: daysAgo(10)),
-    ], OrderStatus.ready, rxId: 'rx3'),
-    bill(4, customers[2], 0, const [
-      BillItem(name: 'Monthly contact lenses', category: ItemCategory.contactLens, qty: 2, rate: 900),
-      BillItem(name: 'Lens solution 120ml', category: ItemCategory.accessory, rate: 350),
-    ], [
-      Payment(amount: 2150, mode: PaymentMode.upi, date: daysAgo(0)),
-    ], OrderStatus.delivered),
-    bill(5, customers[3], 0, const [
-      BillItem(name: 'Reading glasses', rate: 600),
-      BillItem(name: 'Bifocal lens', category: ItemCategory.lens, qty: 2, rate: 700),
-    ], [
-      Payment(amount: 1000, date: daysAgo(0)),
-    ], OrderStatus.ordered, rxId: 'rx5'),
+    bill(
+      1,
+      customers[0],
+      400,
+      const [
+        BillItem(name: 'Metal frame', rate: 1200),
+        BillItem(name: 'Progressive lens', category: ItemCategory.lens, qty: 2, rate: 1500),
+      ],
+      [Payment(amount: 4200, date: daysAgo(400))],
+      OrderStatus.delivered,
+      rxId: 'rx1',
+    ),
+    bill(
+      2,
+      customers[0],
+      3,
+      const [
+        BillItem(name: 'Titan rimless frame', rate: 2500),
+        BillItem(name: 'Progressive blue-cut lens', category: ItemCategory.lens, qty: 2, rate: 2200),
+      ],
+      [Payment(amount: 3000, mode: PaymentMode.upi, date: daysAgo(3))],
+      OrderStatus.inLab,
+      rxId: 'rx2',
+      discount: 400,
+    ),
+    bill(
+      3,
+      customers[1],
+      10,
+      const [
+        BillItem(name: 'Acetate frame', rate: 1800),
+        BillItem(name: 'Anti-glare lens', category: ItemCategory.lens, qty: 2, rate: 800),
+        BillItem(name: 'Eye test', category: ItemCategory.service, rate: 100),
+      ],
+      [Payment(amount: 2000, date: daysAgo(10))],
+      OrderStatus.ready,
+      rxId: 'rx3',
+    ),
+    bill(
+      4,
+      customers[2],
+      0,
+      const [
+        BillItem(name: 'Monthly contact lenses', category: ItemCategory.contactLens, qty: 2, rate: 900),
+        BillItem(name: 'Lens solution 120ml', category: ItemCategory.accessory, rate: 350),
+      ],
+      [Payment(amount: 2150, mode: PaymentMode.upi, date: daysAgo(0))],
+      OrderStatus.delivered,
+    ),
+    bill(
+      5,
+      customers[3],
+      0,
+      const [
+        BillItem(name: 'Reading glasses', rate: 600),
+        BillItem(name: 'Bifocal lens', category: ItemCategory.lens, qty: 2, rate: 700),
+      ],
+      [Payment(amount: 1000, date: daysAgo(0))],
+      OrderStatus.ordered,
+      rxId: 'rx5',
+    ),
   ];
   for (final b in bills) {
     db.bills.put(b);

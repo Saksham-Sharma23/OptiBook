@@ -88,6 +88,11 @@ abstract class PrescriptionRepository {
   /// Replaces temporary offline numbers (RX-T-XXXX) with permanent ones.
   /// Returns how many were fixed; does nothing while offline.
   Future<int> finalizePendingNumbers();
+
+  /// The number the next new record will most likely get (e.g. RX-0008), for the
+  /// form header. Null if unknown (offline before the counter was ever read).
+  /// Another phone saving first can take it; [save] returns the number actually given.
+  Future<String?> previewNextNumber();
 }
 
 abstract class BillRepository {
@@ -111,7 +116,13 @@ abstract class BillRepository {
   Future<Bill?> get(String id);
 
   /// Creates when id is empty (assigning the next bill number), otherwise updates.
-  Future<Bill> save(Bill bill);
+  ///
+  /// An update needs [original], the copy the change was made from: only what differs
+  /// from it is written (see [BillPatch]), so payments and edits made on another phone
+  /// meanwhile are kept. If an edit field changed and someone else edited the bill
+  /// first, the cloud refuses the write and the user is told (see WriteTracker).
+  /// Returns the bill as it will be stored.
+  Future<Bill> save(Bill bill, {Bill? original});
 
   /// Moves the bill to the Trash.
   Future<void> delete(String id);
@@ -128,6 +139,11 @@ abstract class BillRepository {
   /// Replaces temporary offline numbers (INV-T-XXXX) with permanent ones.
   /// Returns how many were fixed; does nothing while offline.
   Future<int> finalizePendingNumbers();
+
+  /// The number the next new record will most likely get (e.g. INV-0042), for the
+  /// form header. Null if unknown (offline before the counter was ever read).
+  /// Another phone saving first can take it; [save] returns the number actually given.
+  Future<String?> previewNextNumber();
 }
 
 /// Deleted records (owner only).

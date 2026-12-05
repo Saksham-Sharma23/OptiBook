@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -7,11 +9,10 @@ import '../../core/format.dart';
 import '../../core/motion.dart';
 import '../../core/theme.dart';
 import '../../data/models/bill.dart';
-import '../../data/models/customer.dart';
 import '../../data/models/prescription.dart';
 import '../../data/providers.dart';
 import '../../widgets/common.dart';
-import '../../widgets/customer_picker.dart';
+import '../../widgets/customer_entry.dart';
 import 'payment_dialog.dart';
 
 /// New bill (optionally for a customer / prescription) or edit [billId].
@@ -27,7 +28,13 @@ class BillFormScreen extends ConsumerStatefulWidget {
 
 class _BillFormScreenState extends ConsumerState<BillFormScreen> {
   Bill? _existing;
-  Customer? _customer;
+  final _entry = CustomerEntryController();
+
+  /// The saved customer last shown, so a different one clears the linked prescription.
+  String? _linkedId;
+
+  /// The bill number a new bill will most likely get, shown in the header.
+  String? _nextNo;
   String? _rxId;
   DateTime _date = DateTime.now();
   final List<BillItem> _items = [];
@@ -59,7 +66,8 @@ class _BillFormScreenState extends ConsumerState<BillFormScreen> {
       final b = await bills.get(widget.billId!);
       if (b != null) {
         _existing = b;
-        _customer = await customers.get(b.customerId);
+        final c = await customers.get(b.customerId);
+        if (c != null) _entry.link(c);
         _rxId = b.prescriptionId;
         _date = b.date;
         _items.addAll(b.items);
@@ -76,27 +84,50 @@ class _BillFormScreenState extends ConsumerState<BillFormScreen> {
       }
     } else {
       _terms.addAll(_allTerms);
-      if (widget.customerId != null) _customer = await customers.get(widget.customerId!);
+      if (widget.customerId != null) {
+        final c = await customers.get(widget.customerId!);
+        if (c != null) _entry.link(c);
+      }
       _rxId = widget.prescriptionId;
+      _nextNo = await bills.previewNextNumber();
     }
-    if (mounted) setState(() => _loading = false);
+    if (!mounted) return;
+    _linkedId = _entry.linked?.id;
+    _entry.addListener(_customerChanged);
+    setState(() => _loading = false);
+    _initial = _signature();
   }
+
+  /// The form's contents when it opened, to tell whether anything changed since.
+  String? _initial;
+  String _signature() => jsonEncode({..._draft().toMap(), 'customer': _entry.signature});
+
+  void _customerChanged() {
+    final id = _entry.linked?.id;
+    if (id != _linkedId) {
+      _linkedId = id;
+      _rxId = null; // a prescription belongs to one customer
+    }
+    if (mounted) setState(() {});
+  }
+  bool _hasChanges() => _initial != null && _signature() != _initial;
 
   @override
   void dispose() {
+    _entry.dispose();
     _discount.dispose();
     _notes.dispose();
     super.dispose();
   }
 
   Bill _draft() {
-    final c = _customer;
+    final c = _entry.current;
     return (_existing ??
-            Bill(id: '', billNo: '', customerId: c?.id ?? '', customerName: c?.name ?? '', customerMobile: c?.mobile ?? '', date: _date))
+            Bill(id: '', billNo: '', customerId: c.id, customerName: c.name, customerMobile: c.mobile, date: _date))
         .copyWith(
-      customerId: c?.id,
-      customerName: c?.name,
-      customerMobile: c?.mobile,
+      customerId: c.id,
+      customerName: c.name,
+      customerMobile: c.mobile,
       prescriptionId: () => _rxId,
       date: _date,
       items: List.of(_items),
@@ -108,16 +139,6 @@ class _BillFormScreenState extends ConsumerState<BillFormScreen> {
       terms: _allTerms.where(_terms.contains).toList(),
       notes: _notes.text.trim(),
     );
-  }
-
-  Future<void> _chooseCustomer() async {
-    final c = await pickCustomer(context);
-    if (c != null) {
-      setState(() {
-        if (c.id != _customer?.id) _rxId = null;
-        _customer = c;
-      });
-    }
   }
 
   Future<void> _editItem([int? index]) async {
@@ -154,8 +175,9 @@ class _BillFormScreenState extends ConsumerState<BillFormScreen> {
   }
 
   Future<void> _save() async {
-    if (_customer == null) {
-      toast(context, 'Choose a customer first');
+    final problem = _entry.problem;
+    if (problem != null) {
+      toast(context, problem);
       return;
     }
     if (_items.isEmpty) {
@@ -171,15 +193,26 @@ class _BillFormScreenState extends ConsumerState<BillFormScreen> {
       toast(context, 'Payments are more than the bill total. Remove or reduce a payment.');
       return;
     }
+    final customers = ref.read(customerRepositoryProvider);
+    if (!await confirmNewCustomer(context, _entry, customers) || !mounted) return;
     setState(() => _saving = true);
-    final saved = await ref.read(billRepositoryProvider).save(draft);
-    if (!mounted) return;
-    Motion.confirm();
-    toast(context, _existing == null ? '${saved.billNo} saved' : 'Changes saved');
-    if (_existing == null) {
-      context.pushReplacement('/bills/${saved.id}');
-    } else {
-      context.pop();
+    try {
+      // A customer typed on this form is created now, then the bill is made out to them.
+      await _entry.saveIfNew(customers);
+      // An edit sends only what changed since the form opened (see BillPatch).
+      final saved = await ref.read(billRepositoryProvider).save(_draft(), original: _existing);
+      if (!mounted) return;
+      Motion.confirm();
+      toast(context, _existing == null ? '${saved.billNo} saved' : 'Changes saved');
+      if (_existing == null) {
+        context.pushReplacement('/bills/${saved.id}');
+      } else {
+        context.pop();
+      }
+    } catch (e) {
+      if (mounted) toast(context, 'Couldn’t save the bill. ${friendlyError(e)}');
+    } finally {
+      if (mounted) setState(() => _saving = false);
     }
   }
 
@@ -187,14 +220,15 @@ class _BillFormScreenState extends ConsumerState<BillFormScreen> {
   Widget build(BuildContext context) {
     final t = context.tokens;
     final bill = _draft();
-    final c = _customer;
+    final c = _entry.linked;
     final otherBills = c == null ? const <Bill>[] : (ref.watch(customerBillsProvider(c.id)).value ?? const <Bill>[]);
     final previousDue = otherBills.where((b) => b.id != _existing?.id && b.hasDue).fold(0.0, (s, b) => s + b.balance);
     final rxs = c == null ? const <Prescription>[] : (ref.watch(customerPrescriptionsProvider(c.id)).value ?? const <Prescription>[]);
     final linked = rxs.where((r) => r.id == _rxId).firstOrNull;
 
-    return PageScaffold(
+    final page = PageScaffold(
       title: _existing == null ? 'New bill' : 'Edit ${_existing!.billNo}',
+      subtitle: _loading ? null : (_existing == null ? formHeader(_nextNo, _date) : formatDate(_date)),
       large: false,
       bottomBar: _loading
           ? null
@@ -242,23 +276,9 @@ class _BillFormScreenState extends ConsumerState<BillFormScreen> {
             sliver: SliverList.list(
               children: [
                 const SectionLabel('Customer', top: 0),
-                Group(
-                  children: [
-                    c == null
-                        ? GroupRow(
-                            leading: Icon(Icons.person_search_outlined, color: t.accent),
-                            title: 'Choose customer',
-                            subtitle: 'Search or add a new one',
-                            chevron: true,
-                            onTap: _chooseCustomer,
-                          )
-                        : GroupRow(
-                            leading: Avatar(c.initials),
-                            title: c.name,
-                            subtitle: c.mobile,
-                            trailing: Text('Change', style: context.text.labelMedium?.copyWith(color: t.accent)),
-                            onTap: _chooseCustomer,
-                          ),
+                CustomerEntry(
+                  controller: _entry,
+                  footer: [
                     if (rxs.isNotEmpty)
                       GroupRow(
                         leading: Icon(Icons.remove_red_eye_outlined, color: t.textSecondary),
@@ -450,12 +470,16 @@ class _BillFormScreenState extends ConsumerState<BillFormScreen> {
                   Group(
                     children: [
                       for (final term in _allTerms)
-                        CheckboxListTile(
-                          controlAffinity: ListTileControlAffinity.leading,
-                          contentPadding: const EdgeInsets.symmetric(horizontal: Space.sm),
-                          value: _terms.contains(term),
-                          title: Text(term, style: context.text.bodyMedium?.copyWith(color: t.text)),
-                          onChanged: (v) => setState(() => v == true ? _terms.add(term) : _terms.remove(term)),
+                        // Its own Material, so the tap ripple shows over the Group's background.
+                        Material(
+                          type: MaterialType.transparency,
+                          child: CheckboxListTile(
+                            controlAffinity: ListTileControlAffinity.leading,
+                            contentPadding: const EdgeInsets.symmetric(horizontal: Space.sm),
+                            value: _terms.contains(term),
+                            title: Text(term, style: context.text.bodyMedium?.copyWith(color: t.text)),
+                            onChanged: (v) => setState(() => v == true ? _terms.add(term) : _terms.remove(term)),
+                          ),
                         ),
                     ],
                   ),
@@ -472,6 +496,7 @@ class _BillFormScreenState extends ConsumerState<BillFormScreen> {
           ),
       ],
     );
+    return UnsavedChangesGuard(hasChanges: _hasChanges, child: page);
   }
 }
 

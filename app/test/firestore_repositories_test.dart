@@ -127,7 +127,7 @@ void main() {
       await settle();
       final b = await bills.save(draftBill(c));
       await settle();
-      final edited = await bills.save(b.copyWith(status: OrderStatus.ready));
+      final edited = await bills.save(b.copyWith(status: OrderStatus.ready), original: b);
       await settle();
       expect(edited.billNo, b.billNo);
       expect((await bills.get(b.id))!.status, OrderStatus.ready);
@@ -175,7 +175,7 @@ void main() {
       await settle();
       expect(await bills.watchDue().first, hasLength(1));
 
-      await bills.save(b.copyWith(payments: [Payment(amount: 2000, date: DateTime.now())]));
+      await bills.save(b.copyWith(payments: [Payment(amount: 2000, date: DateTime.now())]), original: b);
       await settle();
       expect(await bills.watchDue().first, isEmpty);
     });
@@ -188,7 +188,7 @@ void main() {
       final seen = <OrderStatus?>[];
       final sub = bills.watch(b.id).listen((x) => seen.add(x?.status));
       await settle();
-      await bills.save(b.copyWith(status: OrderStatus.inLab));
+      await bills.save(b.copyWith(status: OrderStatus.inLab), original: b);
       await settle();
       await sub.cancel();
       expect(seen.first, OrderStatus.ordered);

@@ -1,6 +1,7 @@
 import '../../core/format.dart';
 import 'bill.dart';
 import 'customer.dart';
+import 'parse.dart';
 import 'prescription.dart';
 
 /// Deleted records wait here this long, then are removed for good.
@@ -47,7 +48,7 @@ class TrashEntry {
   DateTime get purgeOn => deletedAt.add(kTrashKeep);
 
   /// For a bill or prescription: whose it is.
-  String? get customerId => collection == 'customers' ? id : data['customerId'] as String?;
+  String? get customerId => collection == 'customers' ? id : strOrNull(data['customerId']);
 }
 
 /// One row in the Trash screen: a lead record and what was deleted with it.
@@ -74,7 +75,16 @@ class TrashGroup {
 }
 
 /// What the Trash shows for a record of [collection] with this model map.
+/// An unreadable record can still be deleted and restored; it just gets a plain label.
 ({String title, String subtitle}) trashLabel(String collection, String id, Map<String, dynamic> m) {
+  try {
+    return _label(collection, id, m);
+  } on BadRecord {
+    return (title: 'Damaged record', subtitle: id);
+  }
+}
+
+({String title, String subtitle}) _label(String collection, String id, Map<String, dynamic> m) {
   switch (collection) {
     case 'customers':
       final c = Customer.fromMap(id, m);
@@ -89,8 +99,14 @@ class TrashGroup {
 }
 
 /// Search keywords for a record of [collection] with this model map.
-List<String> keywordsOf(String collection, String id, Map<String, dynamic> m) => switch (collection) {
+List<String> keywordsOf(String collection, String id, Map<String, dynamic> m) {
+  try {
+    return switch (collection) {
       'customers' => Customer.fromMap(id, m).keywords,
       'prescriptions' => Prescription.fromMap(id, m).keywords,
       _ => Bill.fromMap(id, m).keywords,
     };
+  } on BadRecord {
+    return const [];
+  }
+}

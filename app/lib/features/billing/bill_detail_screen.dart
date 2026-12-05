@@ -1,3 +1,5 @@
+import 'dart:typed_data';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
@@ -21,11 +23,12 @@ class BillDetailScreen extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final bill = ref.watch(billProvider(billId)).value;
-    if (bill == null) {
-      return Scaffold(appBar: AppBar(), body: const EmptyState(icon: Icons.search_off, title: 'Bill not found'));
-    }
-    return _BillDetail(bill: bill);
+    return detailPage<Bill>(
+      value: ref.watch(billProvider(billId)),
+      notFound: 'Bill not found',
+      icon: Icons.search_off,
+      builder: (bill) => _BillDetail(bill: bill),
+    );
   }
 }
 
@@ -40,18 +43,36 @@ class _BillDetail extends ConsumerWidget {
     return (shop, rx);
   }
 
-  Future<void> _sharePdf(WidgetRef ref) async {
-    final (shop, rx) = await _pdfInputs(ref);
-    final bytes = await buildBillPdf(bill, shop, rx: rx);
-    await Printing.sharePdf(bytes: bytes, filename: '${bill.billNo}.pdf');
+  Future<void> _sharePdf(BuildContext context, WidgetRef ref) async {
+    Uint8List? bytes;
+    final ok = await runWithProgress(context, 'Preparing the PDF…', () async {
+      final (shop, rx) = await _pdfInputs(ref);
+      bytes = await buildBillPdf(bill, shop, rx: rx);
+    });
+    if (ok && bytes != null) await Printing.sharePdf(bytes: bytes!, filename: '${bill.billNo}.pdf');
   }
 
-  Future<void> _print(WidgetRef ref) async {
-    final (shop, rx) = await _pdfInputs(ref);
-    await Printing.layoutPdf(name: bill.billNo, onLayout: (_) => buildBillPdf(bill, shop, rx: rx));
+  Future<void> _print(BuildContext context, WidgetRef ref) async {
+    Uint8List? bytes;
+    final ok = await runWithProgress(context, 'Preparing the PDF…', () async {
+      final (shop, rx) = await _pdfInputs(ref);
+      bytes = await buildBillPdf(bill, shop, rx: rx);
+    });
+    if (ok && bytes != null) await Printing.layoutPdf(name: bill.billNo, onLayout: (_) async => bytes!);
   }
 
-  Future<void> _update(WidgetRef ref, Bill next) => ref.read(billRepositoryProvider).save(next);
+  /// Saves [next]; false (after telling the user) if it couldn't even be stored on the phone.
+  Future<bool> _update(BuildContext context, WidgetRef ref, Bill next) async {
+    try {
+      // Only what differs from the copy on screen is sent, so a payment taken on
+      // another phone meanwhile is kept.
+      await ref.read(billRepositoryProvider).save(next, original: bill);
+      return true;
+    } catch (e) {
+      if (context.mounted) toast(context, 'Couldn’t save the change. ${friendlyError(e)}');
+      return false;
+    }
+  }
 
   Future<void> _receive(BuildContext context, WidgetRef ref) async {
     final p = await askPayment(context, suggested: bill.balance);
@@ -60,15 +81,15 @@ class _BillDetail extends ConsumerWidget {
       if (context.mounted) toast(context, 'That is more than the balance of ${money(bill.balance)}');
       return;
     }
-    await _update(ref, bill.copyWith(payments: [...bill.payments, p]));
+    if (!context.mounted || !await _update(context, ref, bill.copyWith(payments: [...bill.payments, p]))) return;
     if (context.mounted) toast(context, '${money(p.amount)} received');
   }
 
   Future<void> _setStatus(BuildContext context, WidgetRef ref, OrderStatus s) async {
     if (s == bill.status) return;
     Motion.tick();
-    await _update(ref, bill.copyWith(status: s));
-    if (!context.mounted || s != OrderStatus.ready) return;
+    if (!await _update(context, ref, bill.copyWith(status: s))) return;
+    if (!context.mounted || s != OrderStatus.ready || bill.customerMobile.isEmpty) return;
     final notify = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
@@ -112,7 +133,8 @@ class _BillDetail extends ConsumerWidget {
     );
     if (!ok) return;
     final trash = ref.read(trashRepositoryProvider);
-    await ref.read(billRepositoryProvider).delete(bill.id);
+    final bills = ref.read(billRepositoryProvider);
+    if (!context.mounted || !await runWithProgress(context, 'Moving to Trash…', () => bills.delete(bill.id))) return;
     if (context.mounted) {
       toast(context, 'Moved to Trash', actionLabel: 'Undo', onAction: () => trash.restore(bill.id));
       context.pop();
@@ -134,7 +156,7 @@ class _BillDetail extends ConsumerWidget {
         PopupMenuButton<String>(
           tooltip: 'More',
           onSelected: (v) => switch (v) {
-            'print' => _print(ref),
+            'print' => _print(context, ref),
             'ready' => _whatsAppReady(context, ref),
             'due' => _whatsAppDue(context, ref),
             'delete' => _delete(context, ref),
@@ -142,8 +164,9 @@ class _BillDetail extends ConsumerWidget {
           },
           itemBuilder: (_) => [
             const PopupMenuItem(value: 'print', child: Text('Print')),
-            const PopupMenuItem(value: 'ready', child: Text('Message: order ready')),
-            if (b.hasDue) const PopupMenuItem(value: 'due', child: Text('Message: payment reminder')),
+            if (b.customerMobile.isNotEmpty) const PopupMenuItem(value: 'ready', child: Text('Message: order ready')),
+            if (b.hasDue && b.customerMobile.isNotEmpty)
+              const PopupMenuItem(value: 'due', child: Text('Message: payment reminder')),
             const PopupMenuDivider(),
             PopupMenuItem(value: 'delete', child: Text('Delete bill', style: TextStyle(color: t.danger))),
           ],
@@ -155,7 +178,7 @@ class _BillDetail extends ConsumerWidget {
             Expanded(
               child: OutlinedButton.icon(
                 style: OutlinedButton.styleFrom(minimumSize: const Size.fromHeight(52)),
-                onPressed: () => _sharePdf(ref),
+                onPressed: () => _sharePdf(context, ref),
                 icon: const Icon(Icons.ios_share_rounded, size: 20),
                 label: const Text('Share PDF'),
               ),
@@ -211,7 +234,7 @@ class _BillDetail extends ConsumerWidget {
                   GroupRow(
                     leading: Avatar(initialsOf(b.customerName)),
                     title: b.customerName,
-                    subtitle: '${b.customerMobile}  ·  ${formatDate(b.date)}',
+                    subtitle: [if (b.customerMobile.isNotEmpty) b.customerMobile, formatDate(b.date)].join('  ·  '),
                     chevron: true,
                     onTap: () => context.push('/customers/${b.customerId}'),
                   ),

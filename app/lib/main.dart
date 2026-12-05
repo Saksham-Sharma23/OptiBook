@@ -1,5 +1,3 @@
-import 'dart:developer' as dev;
-
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_app_check/firebase_app_check.dart';
 import 'package:firebase_core/firebase_core.dart';
@@ -12,16 +10,20 @@ import 'core/config.dart';
 import 'core/flavor.dart';
 import 'core/router.dart';
 import 'core/secure_window.dart';
+import 'core/telemetry.dart';
 import 'core/theme.dart';
 import 'data/background_sync.dart';
 import 'data/prefs.dart';
 import 'features/lock/app_lock.dart';
 import 'features/settings/settings_screen.dart' show themeModeProvider;
+import 'widgets/common.dart' show WriteFailureListener;
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   // dev → optibook-4fe9f, prod → optibook-prod (chosen by --flavor; see core/flavor.dart).
   await Firebase.initializeApp(options: Flavor.current.firebaseOptions);
+  // Crash reports from here on, including anything that goes wrong during start-up.
+  await Telemetry.start();
   await _activateAppCheck();
   // Keep a full offline copy on the device: the app works without internet and
   // syncs when back online. It is wiped on sign-out (see DeviceData.wipe).
@@ -52,9 +54,12 @@ Future<void> _activateAppCheck() async {
     );
   } catch (e) {
     // Never block start-up; until enforcement is on, requests still succeed without a token.
-    dev.log('App Check could not start', error: e, name: 'optibook');
+    Telemetry.error(e, null, reason: 'App Check could not start');
   }
 }
+
+/// App-wide snackbars that aren't tied to one screen (e.g. a change the cloud refused).
+final rootMessengerKey = GlobalKey<ScaffoldMessengerState>();
 
 class OptiBookApp extends ConsumerWidget {
   const OptiBookApp({super.key});
@@ -63,13 +68,17 @@ class OptiBookApp extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     ref.watch(hideInRecentsProvider); // applies the saved "hide in recent apps" choice
     return MaterialApp.router(
+      scaffoldMessengerKey: rootMessengerKey,
       title: 'OptiBook',
       debugShowCheckedModeBanner: false,
       theme: buildTheme(Brightness.light),
       darkTheme: buildTheme(Brightness.dark),
       themeMode: ref.watch(themeModeProvider),
       routerConfig: ref.watch(routerProvider),
-      builder: (context, child) => AppLockGate(child: BackgroundSync(child: child ?? const SizedBox.shrink())),
+      builder: (context, child) => WriteFailureListener(
+        messengerKey: rootMessengerKey,
+        child: AppLockGate(child: BackgroundSync(child: child ?? const SizedBox.shrink())),
+      ),
     );
   }
 }

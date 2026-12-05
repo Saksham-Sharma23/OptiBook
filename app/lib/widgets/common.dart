@@ -1,11 +1,16 @@
 import 'dart:async';
 
+import 'package:cloud_firestore/cloud_firestore.dart' show FirebaseException;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../core/telemetry.dart';
 import '../core/motion.dart';
 import '../core/theme.dart';
+import '../data/auth/auth_controller.dart';
 import '../data/models/bill.dart';
+import '../data/models/parse.dart' show BadRecord;
+import '../data/sync_status.dart';
 
 // ---------------------------------------------------------------------------
 // Page structure
@@ -22,6 +27,8 @@ class PageScaffold extends StatelessWidget {
     this.fab,
     this.bottomBar,
     this.large = true,
+    this.onMenu,
+    this.controller,
   });
 
   final String title;
@@ -34,35 +41,53 @@ class PageScaffold extends StatelessWidget {
   /// Large title for top-level tabs, medium for detail and form pages.
   final bool large;
 
+  /// Shows a ☰ button in place of the back button, which calls this.
+  final VoidCallback? onMenu;
+
+  /// For pages that move the scroll position themselves.
+  final ScrollController? controller;
+
   @override
   Widget build(BuildContext context) {
     final t = context.tokens;
-    final titleWidget = Column(
-      mainAxisSize: MainAxisSize.min,
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Text(title, maxLines: 1, overflow: TextOverflow.ellipsis),
+    final menu = onMenu == null
+        ? null
+        : IconButton(tooltip: 'Menu', icon: const Icon(Icons.menu_rounded), onPressed: onMenu);
+    // A single pinned row: the title sits beside the ☰ / back button rather
+    // than in a tall collapsing header, so the page starts right below the
+    // status bar instead of under an empty band.
+    final hasLeading = menu != null || (ModalRoute.of(context)?.impliesAppBarDismissal ?? false);
+    // Tabs sit under the fixed OPTIBOOK bar, so their titles are one step
+    // below it: bold, but not a second headline.
+    final titleStyle = large
+        ? context.text.headlineSmall?.copyWith(fontWeight: FontWeight.w700)
+        : context.text.titleLarge;
+    final dark = Theme.of(context).brightness == Brightness.dark;
+    final bar = SliverAppBar(
+      pinned: true,
+      leading: menu,
+      toolbarHeight: kToolbarHeight,
+      titleSpacing: hasLeading ? Space.xs : Space.page,
+      title: Text(title, maxLines: 1, overflow: TextOverflow.ellipsis),
+      titleTextStyle: titleStyle,
+      actions: [
+        const SyncChip(),
+        ...actions,
+        SizedBox(width: large ? Space.sm : Space.xs),
       ],
+      backgroundColor: t.bg,
+      surfaceTintColor: Colors.transparent,
+      scrolledUnderElevation: 1,
+      shadowColor: Colors.black.withValues(alpha: dark ? 0.5 : 0.15),
     );
-    final bar = large
-        ? SliverAppBar.large(
-            title: titleWidget,
-            actions: [...actions, const SizedBox(width: Space.sm)],
-            backgroundColor: t.bg,
-            surfaceTintColor: Colors.transparent,
-          )
-        : SliverAppBar.medium(
-            title: titleWidget,
-            actions: [...actions, const SizedBox(width: Space.xs)],
-            backgroundColor: t.bg,
-            surfaceTintColor: Colors.transparent,
-          );
     return Scaffold(
       floatingActionButton: fab,
       bottomNavigationBar: bottomBar,
       body: CustomScrollView(
+        controller: controller,
         slivers: [
           bar,
+          const DemoBanner(),
           if (subtitle != null)
             SliverToBoxAdapter(
               child: Padding(
@@ -87,9 +112,9 @@ class PagePad extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => SliverPadding(
-        padding: EdgeInsets.fromLTRB(Space.page, top, Space.page, bottom),
-        sliver: SliverToBoxAdapter(child: child),
-      );
+    padding: EdgeInsets.fromLTRB(Space.page, top, Space.page, bottom),
+    sliver: SliverToBoxAdapter(child: child),
+  );
 }
 
 /// Sticky bottom area for a page's main action.
@@ -101,7 +126,10 @@ class BottomActionBar extends StatelessWidget {
   Widget build(BuildContext context) {
     final t = context.tokens;
     return DecoratedBox(
-      decoration: BoxDecoration(color: t.surface, border: Border(top: BorderSide(color: t.border))),
+      decoration: BoxDecoration(
+        color: t.surface,
+        border: Border(top: BorderSide(color: t.border)),
+      ),
       child: SafeArea(
         top: false,
         child: Padding(padding: const EdgeInsets.fromLTRB(Space.page, Space.md, Space.page, Space.md), child: child),
@@ -193,6 +221,7 @@ class GroupRow extends StatelessWidget {
     this.onTap,
     this.chevron = false,
     this.dense = false,
+    this.subtitleLines = 1,
   });
   final Widget? leading;
   final String title;
@@ -201,6 +230,9 @@ class GroupRow extends StatelessWidget {
   final VoidCallback? onTap;
   final bool chevron;
   final bool dense;
+
+  /// How many lines the subtitle may wrap to before it is cut short.
+  final int subtitleLines;
 
   @override
   Widget build(BuildContext context) {
@@ -219,7 +251,12 @@ class GroupRow extends StatelessWidget {
                   Text(title, style: context.text.bodyLarge?.copyWith(fontWeight: FontWeight.w500, height: 1.3)),
                   if (subtitle != null && subtitle!.isNotEmpty) ...[
                     const SizedBox(height: 2),
-                    Text(subtitle!, maxLines: 1, overflow: TextOverflow.ellipsis, style: context.text.bodyMedium?.copyWith(height: 1.3)),
+                    Text(
+                      subtitle!,
+                      maxLines: subtitleLines,
+                      overflow: TextOverflow.ellipsis,
+                      style: context.text.bodyMedium?.copyWith(height: 1.3),
+                    ),
                   ],
                 ],
               ),
@@ -254,9 +291,18 @@ class KeyValue extends StatelessWidget {
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Expanded(child: Text(label, style: base?.copyWith(color: strong ? t.text : t.textSecondary))),
+          Expanded(
+            child: Text(label, style: base?.copyWith(color: strong ? t.text : t.textSecondary)),
+          ),
           const SizedBox(width: Space.md),
-          Text(value, style: base?.copyWith(color: color ?? t.text, fontFeatures: tabular, fontWeight: strong ? FontWeight.w700 : FontWeight.w500)),
+          Text(
+            value,
+            style: base?.copyWith(
+              color: color ?? t.text,
+              fontFeatures: tabular,
+              fontWeight: strong ? FontWeight.w700 : FontWeight.w500,
+            ),
+          ),
         ],
       ),
     );
@@ -314,9 +360,16 @@ class StatusLabel extends StatelessWidget {
     return Row(
       mainAxisSize: MainAxisSize.min,
       children: [
-        Container(width: 7, height: 7, decoration: BoxDecoration(color: c.fg, shape: BoxShape.circle)),
+        Container(
+          width: 7,
+          height: 7,
+          decoration: BoxDecoration(color: c.fg, shape: BoxShape.circle),
+        ),
         const SizedBox(width: 6),
-        Text(status.label, style: context.text.labelMedium?.copyWith(color: c.fg, fontWeight: FontWeight.w600)),
+        Text(
+          status.label,
+          style: context.text.labelMedium?.copyWith(color: c.fg, fontWeight: FontWeight.w600),
+        ),
       ],
     );
   }
@@ -330,10 +383,13 @@ class Tag extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => Container(
-        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-        decoration: BoxDecoration(color: bg, borderRadius: BorderRadius.circular(6)),
-        child: Text(label, style: context.text.labelMedium?.copyWith(color: fg, fontWeight: FontWeight.w600, fontSize: 12)),
-      );
+    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+    decoration: BoxDecoration(color: bg, borderRadius: BorderRadius.circular(6)),
+    child: Text(
+      label,
+      style: context.text.labelMedium?.copyWith(color: fg, fontWeight: FontWeight.w600, fontSize: 12),
+    ),
+  );
 }
 
 class EmptyState extends StatelessWidget {
@@ -372,20 +428,25 @@ class EmptyState extends StatelessWidget {
 
 /// Renders loading / error / data for an [AsyncValue] inside a sliver list.
 class AsyncSliver<T> extends StatelessWidget {
-  const AsyncSliver({super.key, required this.value, required this.builder});
+  const AsyncSliver({super.key, required this.value, required this.builder, this.loading});
   final AsyncValue<T> value;
   final Widget Function(T data) builder;
+
+  /// Placeholder shaped like the content, so it doesn't jump when it arrives.
+  /// Defaults to rows of a list.
+  final Widget? loading;
 
   @override
   Widget build(BuildContext context) {
     return value.when(
       data: builder,
-      loading: () => const SliverToBoxAdapter(
-        child: Padding(padding: EdgeInsets.all(48), child: Center(child: CircularProgressIndicator(strokeWidth: 2))),
-      ),
-      error: (e, _) => SliverToBoxAdapter(
-        child: EmptyState(icon: Icons.error_outline, title: 'Could not load', message: '$e'),
-      ),
+      loading: () => SliverToBoxAdapter(child: loading ?? const ListSkeleton()),
+      error: (e, st) {
+        Telemetry.error(e, st, reason: 'Could not load');
+        return SliverToBoxAdapter(
+          child: EmptyState(icon: Icons.error_outline, title: 'Couldn’t load this', message: friendlyError(e)),
+        );
+      },
     );
   }
 }
@@ -429,15 +490,15 @@ class ShowMoreButton extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => Padding(
-        padding: const EdgeInsets.only(top: Space.md),
-        child: Center(
-          child: TextButton.icon(
-            onPressed: onPressed,
-            icon: const Icon(Icons.expand_more_rounded, size: 20),
-            label: Text(label),
-          ),
-        ),
-      );
+    padding: const EdgeInsets.only(top: Space.md),
+    child: Center(
+      child: TextButton.icon(
+        onPressed: onPressed,
+        icon: const Icon(Icons.expand_more_rounded, size: 20),
+        label: Text(label),
+      ),
+    ),
+  );
 }
 
 class SearchField extends StatelessWidget {
@@ -470,7 +531,13 @@ class SearchField extends StatelessWidget {
 
 /// Horizontal single-select filter chips.
 class FilterBar<T> extends StatelessWidget {
-  const FilterBar({super.key, required this.values, required this.selected, required this.label, required this.onSelected});
+  const FilterBar({
+    super.key,
+    required this.values,
+    required this.selected,
+    required this.label,
+    required this.onSelected,
+  });
   final List<T> values;
   final T selected;
   final String Function(T) label;
@@ -507,7 +574,10 @@ class FilterBar<T> extends StatelessWidget {
                 padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 9),
                 child: Text(
                   label(v),
-                  style: context.text.labelMedium?.copyWith(color: on ? t.bg : t.textSecondary, fontWeight: FontWeight.w600),
+                  style: context.text.labelMedium?.copyWith(
+                    color: on ? t.bg : t.textSecondary,
+                    fontWeight: FontWeight.w600,
+                  ),
                 ),
               ),
             ),
@@ -520,7 +590,13 @@ class FilterBar<T> extends StatelessWidget {
 
 /// A two-option or multi-option pill switch.
 class Segmented<T> extends StatelessWidget {
-  const Segmented({super.key, required this.values, required this.selected, required this.label, required this.onChanged});
+  const Segmented({
+    super.key,
+    required this.values,
+    required this.selected,
+    required this.label,
+    required this.onChanged,
+  });
   final List<T> values;
   final T selected;
   final String Function(T) label;
@@ -578,9 +654,9 @@ class FieldLabel extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => Padding(
-        padding: const EdgeInsets.only(bottom: Space.sm, left: 2),
-        child: Text(text, style: context.text.labelMedium),
-      );
+    padding: const EdgeInsets.only(bottom: Space.sm, left: 2),
+    child: Text(text, style: context.text.labelMedium),
+  );
 }
 
 class Note extends StatelessWidget {
@@ -607,7 +683,9 @@ class Note extends StatelessWidget {
         children: [
           Icon(icon, size: 18, color: fg),
           const SizedBox(width: Space.sm),
-          Expanded(child: Text(text, style: context.text.bodyMedium?.copyWith(color: fg))),
+          Expanded(
+            child: Text(text, style: context.text.bodyMedium?.copyWith(color: fg)),
+          ),
         ],
       ),
     );
@@ -618,7 +696,12 @@ class Note extends StatelessWidget {
 // Feedback
 // ---------------------------------------------------------------------------
 
-Future<bool> confirm(BuildContext context, {required String title, required String message, String action = 'Delete'}) async {
+Future<bool> confirm(
+  BuildContext context, {
+  required String title,
+  required String message,
+  String action = 'Delete',
+}) async {
   final t = context.tokens;
   final ok = await showDialog<bool>(
     context: context,
@@ -626,8 +709,14 @@ Future<bool> confirm(BuildContext context, {required String title, required Stri
       title: Text(title),
       content: Text(message),
       actions: [
-        TextButton(onPressed: () => Navigator.pop(ctx, false), child: Text('Cancel', style: TextStyle(color: t.textSecondary))),
-        TextButton(onPressed: () => Navigator.pop(ctx, true), child: Text(action, style: TextStyle(color: t.danger))),
+        TextButton(
+          onPressed: () => Navigator.pop(ctx, false),
+          child: Text('Cancel', style: TextStyle(color: t.textSecondary)),
+        ),
+        TextButton(
+          onPressed: () => Navigator.pop(ctx, true),
+          child: Text(action, style: TextStyle(color: t.danger)),
+        ),
       ],
     ),
   );
@@ -638,9 +727,389 @@ Future<bool> confirm(BuildContext context, {required String title, required Stri
 void toast(BuildContext context, String message, {String? actionLabel, VoidCallback? onAction}) {
   ScaffoldMessenger.of(context)
     ..hideCurrentSnackBar()
-    ..showSnackBar(SnackBar(
-      content: Text(message),
-      duration: Duration(seconds: actionLabel == null ? 3 : 5),
-      action: actionLabel == null ? null : SnackBarAction(label: actionLabel, onPressed: onAction ?? () {}),
-    ));
+    ..showSnackBar(
+      SnackBar(
+        content: Text(message),
+        duration: Duration(seconds: actionLabel == null ? 3 : 5),
+        action: actionLabel == null ? null : SnackBarAction(label: actionLabel, onPressed: onAction ?? () {}),
+      ),
+    );
+}
+
+// ---------------------------------------------------------------------------
+// Errors, loading and progress
+// ---------------------------------------------------------------------------
+
+/// A message people can act on, instead of an exception's text. Log the error itself.
+String friendlyError(Object e) {
+  if (e is BillConflict) return e.toString();
+  if (e is BadRecord) return 'This record is damaged and can’t be shown. The problem has been reported.';
+  final code = e is FirebaseException ? e.code : '';
+  return switch (code) {
+    'permission-denied' => 'This account doesn’t have access. Try signing out and in again.',
+    'unavailable' ||
+    'deadline-exceeded' => 'No internet connection, and this isn’t saved on the phone yet. Connect and try again.',
+    'resource-exhausted' => 'Today’s free limit is used up. Please try again later today.',
+    'failed-precondition' => 'The database is being updated. Please try again in a few minutes.',
+    _ =>
+      e is TimeoutException
+          ? 'This is taking too long. Check the internet connection and try again.'
+          : 'Something went wrong. Please try again.',
+  };
+}
+
+/// Grey placeholder block shown while content loads.
+class SkeletonBox extends StatelessWidget {
+  const SkeletonBox({super.key, this.width, this.height = 14, this.radius = Radii.sm});
+  final double? width;
+  final double height;
+  final double radius;
+
+  @override
+  Widget build(BuildContext context) => Container(
+    width: width,
+    height: height,
+    decoration: BoxDecoration(color: context.tokens.surfaceMuted, borderRadius: BorderRadius.circular(radius)),
+  );
+}
+
+/// Placeholder for a grouped list while it loads (instead of a lone spinner).
+class ListSkeleton extends StatelessWidget {
+  const ListSkeleton({super.key, this.rows = 5});
+  final int rows;
+
+  @override
+  Widget build(BuildContext context) {
+    return Semantics(
+      label: 'Loading',
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(Space.page, Space.lg, Space.page, 0),
+        child: Group(
+          children: [
+            for (var i = 0; i < rows; i++)
+              const Padding(
+                padding: EdgeInsets.symmetric(horizontal: Space.lg, vertical: 14),
+                child: Row(
+                  children: [
+                    SkeletonBox(width: 40, height: 40, radius: 20),
+                    SizedBox(width: Space.lg),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [SkeletonBox(width: 160), SizedBox(height: 8), SkeletonBox(width: 100, height: 12)],
+                      ),
+                    ),
+                    SkeletonBox(width: 56),
+                  ],
+                ),
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// A detail page while its record loads: header and panels as grey blocks.
+class DetailSkeletonPage extends StatelessWidget {
+  const DetailSkeletonPage({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      appBar: AppBar(),
+      body: Semantics(
+        label: 'Loading',
+        child: ListView(
+          padding: const EdgeInsets.all(Space.page),
+          children: const [
+            SkeletonBox(width: 180, height: 28),
+            SizedBox(height: Space.xl),
+            SkeletonBox(height: 120, radius: Radii.lg),
+            SizedBox(height: Space.md),
+            SkeletonBox(height: 72, radius: Radii.lg),
+            SizedBox(height: Space.md),
+            SkeletonBox(height: 180, radius: Radii.lg),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// Loading, not-found and error states for a detail page whose record comes from
+/// [value]. [builder] runs only once the record has loaded, so "not found" never
+/// flashes while it is still on its way.
+Widget detailPage<T extends Object>({
+  required AsyncValue<T?> value,
+  required String notFound,
+  required IconData icon,
+  required Widget Function(T item) builder,
+}) {
+  final item = value.value;
+  if (item != null) return builder(item);
+  if (value.hasError) {
+    Telemetry.error(value.error ?? 'unknown error', value.stackTrace, reason: 'Could not load record');
+    return Scaffold(
+      appBar: AppBar(),
+      body: EmptyState(icon: Icons.error_outline, title: 'Couldn’t load this', message: friendlyError(value.error!)),
+    );
+  }
+  if (value.isLoading) return const DetailSkeletonPage();
+  return Scaffold(
+    appBar: AppBar(),
+    body: EmptyState(icon: icon, title: notFound),
+  );
+}
+
+/// Runs [task] behind a small "please wait" dialog, so a slow step (building a PDF,
+/// moving to Trash) can't be tapped twice and never leaves a spinner behind.
+/// Shows a friendly toast if it fails. Returns true on success.
+Future<bool> runWithProgress(BuildContext context, String label, Future<void> Function() task) async {
+  final navigator = Navigator.of(context, rootNavigator: true);
+  final messenger = ScaffoldMessenger.maybeOf(context);
+  var open = true;
+  unawaited(
+    showDialog<void>(
+      context: context,
+      barrierDismissible: false,
+      useRootNavigator: true,
+      builder: (ctx) => PopScope(
+        canPop: false,
+        child: AlertDialog(
+          content: Row(
+            children: [
+              const SizedBox(width: 22, height: 22, child: CircularProgressIndicator(strokeWidth: 2)),
+              const SizedBox(width: Space.lg),
+              Expanded(child: Text(label)),
+            ],
+          ),
+        ),
+      ),
+    ).whenComplete(() => open = false),
+  );
+  try {
+    await task();
+    return true;
+  } catch (e, st) {
+    Telemetry.error(e, st, reason: '$label failed');
+    messenger
+      ?..hideCurrentSnackBar()
+      ..showSnackBar(SnackBar(content: Text(friendlyError(e))));
+    return false;
+  } finally {
+    if (open) navigator.pop();
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Unsaved changes
+// ---------------------------------------------------------------------------
+
+/// Asks before leaving a form with unsaved changes (Back button, back gesture or
+/// the app bar's back arrow). [hasChanges] is checked at that moment. A successful
+/// save leaves with `context.pop()` / `pushReplacement`, which skip the question.
+class UnsavedChangesGuard extends StatelessWidget {
+  const UnsavedChangesGuard({super.key, required this.hasChanges, required this.child});
+  final bool Function() hasChanges;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    return PopScope<Object?>(
+      canPop: false,
+      onPopInvokedWithResult: (didPop, _) async {
+        if (didPop) return;
+        final navigator = Navigator.of(context);
+        if (!hasChanges() || await confirmDiscard(context)) navigator.pop();
+      },
+      child: child,
+    );
+  }
+}
+
+Future<bool> confirmDiscard(BuildContext context) async {
+  final t = context.tokens;
+  final discard = await showDialog<bool>(
+    context: context,
+    builder: (ctx) => AlertDialog(
+      title: const Text('Discard changes?'),
+      content: const Text('What you entered on this page hasn’t been saved.'),
+      actions: [
+        TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Keep editing')),
+        TextButton(
+          onPressed: () => Navigator.pop(ctx, true),
+          child: Text('Discard', style: TextStyle(color: t.danger)),
+        ),
+      ],
+    ),
+  );
+  return discard ?? false;
+}
+
+// ---------------------------------------------------------------------------
+// Sync and demo status
+// ---------------------------------------------------------------------------
+
+/// "3 waiting" in the page header while changes haven't reached the cloud. It
+/// appears only if waiting lasts a couple of seconds, so a normal online save
+/// doesn't flash it.
+class SyncChip extends ConsumerStatefulWidget {
+  const SyncChip({super.key});
+
+  @override
+  ConsumerState<SyncChip> createState() => _SyncChipState();
+}
+
+class _SyncChipState extends ConsumerState<SyncChip> {
+  static const _delay = Duration(seconds: 2);
+  Timer? _timer;
+  bool _show = false;
+
+  void _update(bool waiting) {
+    if (!waiting) {
+      _timer?.cancel();
+      _timer = null;
+      if (_show) setState(() => _show = false);
+    } else if (!_show && _timer == null) {
+      _timer = Timer(_delay, () {
+        _timer = null;
+        if (mounted && ref.read(syncStatusProvider).waiting) setState(() => _show = true);
+      });
+    }
+  }
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) _update(ref.read(syncStatusProvider).waiting);
+    });
+  }
+
+  @override
+  void dispose() {
+    _timer?.cancel();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    ref.listen(syncStatusProvider, (_, next) => _update(next.waiting));
+    final status = ref.watch(syncStatusProvider);
+    final t = context.tokens;
+    return AnimatedSwitcher(
+      duration: Motion.medium,
+      child: !_show
+          ? const SizedBox.shrink()
+          : Semantics(
+              key: const ValueKey('sync-chip'),
+              button: true,
+              label: '${status.label}. Changes not yet saved to the cloud',
+              child: Padding(
+                padding: const EdgeInsets.only(right: Space.xs),
+                child: Material(
+                  color: t.warningSoft,
+                  borderRadius: BorderRadius.circular(20),
+                  child: InkWell(
+                    borderRadius: BorderRadius.circular(20),
+                    onTap: () => showDialog<void>(
+                      context: context,
+                      builder: (ctx) => AlertDialog(
+                        icon: Icon(Icons.cloud_upload_outlined, color: t.warning),
+                        title: const Text('Waiting for internet'),
+                        content: Text(status.explanation),
+                        actions: [TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('OK'))],
+                      ),
+                    ),
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Icon(Icons.cloud_upload_outlined, size: 16, color: t.warning),
+                          const SizedBox(width: 6),
+                          Text(
+                            status.label,
+                            style: context.text.labelMedium?.copyWith(color: t.warning, fontWeight: FontWeight.w600),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+    );
+  }
+}
+
+/// Strip under the page title while exploring sample data, which isn't kept.
+class DemoBanner extends ConsumerWidget {
+  const DemoBanner({super.key});
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    if (ref.watch(authControllerProvider) is! DemoMode) return const SliverToBoxAdapter(child: SizedBox.shrink());
+    final t = context.tokens;
+    return SliverToBoxAdapter(
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(Space.page, 0, Space.page, Space.md),
+        child: Container(
+          padding: const EdgeInsets.fromLTRB(Space.md, Space.xs, Space.xs, Space.xs),
+          decoration: BoxDecoration(color: t.warningSoft, borderRadius: BorderRadius.circular(Radii.md)),
+          child: Row(
+            children: [
+              Icon(Icons.science_outlined, size: 18, color: t.warning),
+              const SizedBox(width: Space.sm),
+              Expanded(
+                child: Text(
+                  'Sample data. Nothing you add is kept.',
+                  style: context.text.labelMedium?.copyWith(color: t.text, fontWeight: FontWeight.w500),
+                ),
+              ),
+              TextButton(
+                onPressed: () => ref.read(authControllerProvider.notifier).signOut(),
+                child: const Text('Sign in'),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Shows a snackbar whenever the cloud refuses a change (rules, quota). Firestore
+/// has already undone it on the phone, so without this it would vanish silently.
+class WriteFailureListener extends StatefulWidget {
+  const WriteFailureListener({super.key, required this.messengerKey, required this.child});
+  final GlobalKey<ScaffoldMessengerState> messengerKey;
+  final Widget child;
+
+  @override
+  State<WriteFailureListener> createState() => _WriteFailureListenerState();
+}
+
+class _WriteFailureListenerState extends State<WriteFailureListener> {
+  StreamSubscription<WriteFailure>? _sub;
+
+  @override
+  void initState() {
+    super.initState();
+    _sub = WriteTracker.instance.failures.listen((f) {
+      widget.messengerKey.currentState
+        ?..hideCurrentSnackBar()
+        ..showSnackBar(SnackBar(content: Text(f.message), duration: const Duration(seconds: 8), showCloseIcon: true));
+    });
+  }
+
+  @override
+  void dispose() {
+    _sub?.cancel();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => widget.child;
 }

@@ -8,13 +8,21 @@ String _intl(String mobile) {
   return digits.length == 10 ? '91$digits' : digits;
 }
 
+bool _missing(BuildContext context, String mobile) {
+  if (mobile.trim().isNotEmpty) return false;
+  toast(context, 'No mobile number saved for this customer. Add one from their profile.');
+  return true;
+}
+
 Future<void> callNumber(BuildContext context, String mobile) async {
+  if (_missing(context, mobile)) return;
   final ok = await launchUrl(Uri(scheme: 'tel', path: mobile));
   if (!ok && context.mounted) toast(context, 'Could not open the dialer');
 }
 
 /// Opens WhatsApp chat with [mobile], optionally with a pre-filled message.
 Future<void> openWhatsApp(BuildContext context, String mobile, [String message = '']) async {
+  if (_missing(context, mobile)) return;
   final uri = Uri.parse('https://wa.me/${_intl(mobile)}${message.isEmpty ? '' : '?text=${Uri.encodeComponent(message)}'}');
   final ok = await launchUrl(uri, mode: LaunchMode.externalApplication);
   if (!ok && context.mounted) toast(context, 'Could not open WhatsApp');

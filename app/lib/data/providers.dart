@@ -1,5 +1,6 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import 'current_day.dart';
 import 'models/bill.dart';
 import 'models/customer.dart';
 import 'models/prescription.dart';
@@ -67,62 +68,76 @@ final photoStoreProvider = Provider<PhotoStore>((ref) => LocalPhotoStore());
 // ---------------------------------------------------------------------------
 
 /// Customers by name, the first `limit`.
-final customerPageProvider = StreamProvider.autoDispose
-    .family<List<Customer>, int>((ref, limit) => ref.watch(customerRepositoryProvider).watchPage(limit: limit));
+final customerPageProvider = StreamProvider.autoDispose.family<List<Customer>, int>(
+  (ref, limit) => ref.watch(customerRepositoryProvider).watchPage(limit: limit),
+);
 
-final customerSearchProvider = StreamProvider.autoDispose
-    .family<List<Customer>, String>((ref, query) => ref.watch(customerRepositoryProvider).search(query));
+final customerSearchProvider = StreamProvider.autoDispose.family<List<Customer>, String>(
+  (ref, query) => ref.watch(customerRepositoryProvider).search(query),
+);
 
 final customerProvider = StreamProvider.family<Customer?, String>(
-    (ref, id) => ref.watch(customerRepositoryProvider).watch(id));
+  (ref, id) => ref.watch(customerRepositoryProvider).watch(id),
+);
 
 /// Newest prescriptions, optionally within a date range.
 typedef RxListQuery = ({int limit, DateTime? from, DateTime? to});
 
 final recentPrescriptionsProvider = StreamProvider.autoDispose.family<List<Prescription>, RxListQuery>(
-    (ref, q) => ref.watch(prescriptionRepositoryProvider).watchRecent(limit: q.limit, from: q.from, to: q.to));
+  (ref, q) => ref.watch(prescriptionRepositoryProvider).watchRecent(limit: q.limit, from: q.from, to: q.to),
+);
 
-final prescriptionSearchProvider = StreamProvider.autoDispose
-    .family<List<Prescription>, String>((ref, query) => ref.watch(prescriptionRepositoryProvider).search(query));
+final prescriptionSearchProvider = StreamProvider.autoDispose.family<List<Prescription>, String>(
+  (ref, query) => ref.watch(prescriptionRepositoryProvider).search(query),
+);
 
 final customerPrescriptionsProvider = StreamProvider.family<List<Prescription>, String>(
-    (ref, customerId) => ref.watch(prescriptionRepositoryProvider).watchForCustomer(customerId));
+  (ref, customerId) => ref.watch(prescriptionRepositoryProvider).watchForCustomer(customerId),
+);
 
 final prescriptionProvider = StreamProvider.family<Prescription?, String>(
-    (ref, id) => ref.watch(prescriptionRepositoryProvider).watch(id));
+  (ref, id) => ref.watch(prescriptionRepositoryProvider).watch(id),
+);
 
 /// Newest bills, optionally only those with one status.
 typedef BillListQuery = ({int limit, OrderStatus? status});
 
 final recentBillsProvider = StreamProvider.autoDispose.family<List<Bill>, BillListQuery>(
-    (ref, q) => ref.watch(billRepositoryProvider).watchRecent(limit: q.limit, status: q.status));
+  (ref, q) => ref.watch(billRepositoryProvider).watchRecent(limit: q.limit, status: q.status),
+);
 
-final billSearchProvider = StreamProvider.autoDispose
-    .family<List<Bill>, String>((ref, query) => ref.watch(billRepositoryProvider).search(query));
+final billSearchProvider = StreamProvider.autoDispose.family<List<Bill>, String>(
+  (ref, query) => ref.watch(billRepositoryProvider).search(query),
+);
 
-/// The few bills shown on the Today screen.
-final latestBillsProvider = StreamProvider<List<Bill>>((ref) => ref.watch(billRepositoryProvider).watchRecent(limit: 5));
+/// The few bills shown on the Home screen.
+final latestBillsProvider = StreamProvider<List<Bill>>(
+  (ref) => ref.watch(billRepositoryProvider).watchRecent(limit: 5),
+);
 
 final dueBillsProvider = StreamProvider<List<Bill>>((ref) => ref.watch(billRepositoryProvider).watchDue());
 
 final openOrdersProvider = StreamProvider<List<Bill>>((ref) => ref.watch(billRepositoryProvider).watchOpenOrders());
 
 /// Bills created today or paid today.
-final todayActivityProvider =
-    StreamProvider<List<Bill>>((ref) => ref.watch(billRepositoryProvider).watchActivityOn(DateTime.now()));
+final todayActivityProvider = StreamProvider<List<Bill>>(
+  (ref) => ref.watch(billRepositoryProvider).watchActivityOn(ref.watch(currentDayProvider)),
+);
 
 final customerBillsProvider = StreamProvider.family<List<Bill>, String>(
-    (ref, customerId) => ref.watch(billRepositoryProvider).watchForCustomer(customerId));
+  (ref, customerId) => ref.watch(billRepositoryProvider).watchForCustomer(customerId),
+);
 
 final billProvider = StreamProvider.family<Bill?, String>((ref, id) => ref.watch(billRepositoryProvider).watch(id));
 
 final trashProvider = StreamProvider.autoDispose<List<TrashEntry>>((ref) => ref.watch(trashRepositoryProvider).watch());
 
-final settingsProvider =
-    StreamProvider<ShopSettings>((ref) => ref.watch(settingsRepositoryProvider).watch());
+final settingsProvider = StreamProvider<ShopSettings>((ref) => ref.watch(settingsRepositoryProvider).watch());
 
 /// Record counts for Settings. Refreshed each time the screen opens.
-final recordCountsProvider = FutureProvider.autoDispose<({int? customers, int? prescriptions, int? bills})>((ref) async {
+final recordCountsProvider = FutureProvider.autoDispose<({int? customers, int? prescriptions, int? bills})>((
+  ref,
+) async {
   final customers = await ref.watch(customerRepositoryProvider).count();
   final rx = await ref.watch(prescriptionRepositoryProvider).count();
   final bills = await ref.watch(billRepositoryProvider).count();
@@ -163,7 +178,9 @@ DashboardStats computeDashboardStats({
     todaySales: createdToday.fold(0, (s, b) => s + b.total),
     todayBills: createdToday.length,
     todayCollection: todayActivity.fold(
-        0, (s, b) => s + b.payments.where((p) => isSameDay(p.date, now)).fold(0.0, (t, p) => t + p.amount)),
+      0,
+      (s, b) => s + b.payments.where((p) => isSameDay(p.date, now)).fold(0.0, (t, p) => t + p.amount),
+    ),
     pendingDues: due.fold(0, (s, b) => s + b.balance),
     dueBills: due.length,
     readyOrders: open.where((b) => b.status == OrderStatus.ready).length,
@@ -179,12 +196,9 @@ final dashboardStatsProvider = Provider<AsyncValue<DashboardStats>>((ref) {
     if (v.hasError) return AsyncValue.error(v.error!, v.stackTrace ?? StackTrace.current);
   }
   if (!today.hasValue || !due.hasValue || !open.hasValue) return const AsyncValue.loading();
-  return AsyncValue.data(computeDashboardStats(
-    todayActivity: today.value!,
-    due: due.value!,
-    open: open.value!,
-    now: DateTime.now(),
-  ));
+  return AsyncValue.data(
+    computeDashboardStats(todayActivity: today.value!, due: due.value!, open: open.value!, now: ref.watch(currentDayProvider)),
+  );
 });
 
 extension _Let<T> on T {

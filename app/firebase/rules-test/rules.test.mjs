@@ -1,12 +1,13 @@
 // Security-rule tests against the Firestore emulator.
 // Run from app/:
 //   firebase emulators:exec --only firestore --project demo-optibook "npm --prefix firebase/rules-test test"
+import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { after, before, beforeEach, describe, test } from 'node:test';
 import { assertFails, assertSucceeds, initializeTestEnvironment } from '@firebase/rules-unit-testing';
 import {
-  collection, deleteDoc, doc, getDoc, getDocs, runTransaction, serverTimestamp, setDoc, Timestamp,
-  updateDoc, writeBatch,
+  arrayUnion, collection, deleteDoc, deleteField, doc, getDoc, getDocs, runTransaction, serverTimestamp, setDoc,
+  Timestamp, updateDoc, writeBatch,
 } from 'firebase/firestore';
 
 let env;
@@ -194,7 +195,7 @@ describe('staff', () => {
   test('can create and edit customers and bills', async () => {
     const sam = as('sam');
     await assertSucceeds(setDoc(doc(sam, 'shops/A/customers/c3'), customer('sam', { name: 'Walk-in' })));
-    await assertSucceeds(updateDoc(doc(sam, 'shops/A/bills/b1'), { status: 'ready', ...stamp('sam') }));
+    await assertSucceeds(updateDoc(doc(sam, 'shops/A/bills/b1'), { status: 'ready', version: 1, ...stamp('sam') }));
   });
 
   test('cannot delete records, change settings or promote themselves', async () => {
@@ -530,5 +531,79 @@ describe('deleting a shop', () => {
   test('staff cannot delete the shop', async () => {
     await assertFails(finalBatch(as('sam'), 'sam'));
     await assertFails(deleteDoc(doc(as('sam'), 'shops/A')));
+  });
+});
+
+// Payments are stored under their own ids and edits carry a version, so two phones changing
+// one bill can't silently undo each other (audit C4).
+describe('bill payments and versions', () => {
+  const pay = (amount) => ({ amount, mode: 'cash', date: now });
+  const totals = (balance) => ({ total: 1500, balance, hasDue: balance > 0 });
+
+  beforeEach(async () => {
+    await env.withSecurityRulesDisabled(async (ctx) => {
+      await setDoc(doc(ctx.firestore(), 'shops/A/bills/v1'),
+        { ...bill('alice'), billNo: 'INV-0005', payments: {}, version: 2, updatedAt: now });
+    });
+  });
+
+  test('two phones adding payments at once both keep theirs', async () => {
+    const sam = as('sam');
+    const alice = as('alice');
+    // Each phone worked from the same copy (no payments yet) and writes only its own payment.
+    await assertSucceeds(updateDoc(doc(sam, 'shops/A/bills/v1'),
+      { 'payments.pA': pay(500), paymentDays: arrayUnion('2026-11-27'), ...totals(1000), ...stamp('sam') }));
+    await assertSucceeds(updateDoc(doc(alice, 'shops/A/bills/v1'),
+      { 'payments.pB': pay(700), paymentDays: arrayUnion('2026-11-27'), ...totals(800), ...stamp('alice') }));
+    const saved = (await getDoc(doc(alice, 'shops/A/bills/v1'))).data();
+    assert.deepEqual(Object.keys(saved.payments).sort(), ['pA', 'pB']);
+    assert.equal(saved.version, 2); // payments don't count as edits
+  });
+
+  test('a payment can be removed by its id', async () => {
+    const sam = as('sam');
+    await assertSucceeds(updateDoc(doc(sam, 'shops/A/bills/v1'), { 'payments.pA': pay(500), ...totals(1000), ...stamp('sam') }));
+    await assertSucceeds(updateDoc(doc(sam, 'shops/A/bills/v1'), { 'payments.pA': deleteField(), ...totals(1500), ...stamp('sam') }));
+  });
+
+  test('a payment or totals change cannot touch the version', async () => {
+    const sam = as('sam');
+    await assertFails(updateDoc(doc(sam, 'shops/A/bills/v1'), { 'payments.pA': pay(500), version: 3, ...stamp('sam') }));
+    await assertFails(updateDoc(doc(sam, 'shops/A/bills/v1'), { ...totals(0), version: 1, ...stamp('sam') }));
+  });
+
+  test('an edit raises the version by exactly one', async () => {
+    const sam = as('sam');
+    await assertFails(updateDoc(doc(sam, 'shops/A/bills/v1'), { status: 'ready', ...stamp('sam') }));
+    await assertFails(updateDoc(doc(sam, 'shops/A/bills/v1'), { status: 'ready', version: 2, ...stamp('sam') }));
+    await assertFails(updateDoc(doc(sam, 'shops/A/bills/v1'), { status: 'ready', version: 4, ...stamp('sam') }));
+    await assertSucceeds(updateDoc(doc(sam, 'shops/A/bills/v1'), { status: 'ready', version: 3, ...stamp('sam') }));
+  });
+
+  test('an edit from an out-of-date copy is refused', async () => {
+    // Both phones loaded version 2. Alice saves first; Sam's edit, still based on 2, is refused.
+    await assertSucceeds(updateDoc(doc(as('alice'), 'shops/A/bills/v1'), { notes: 'Thin lens', version: 3, ...stamp('alice') }));
+    await assertFails(updateDoc(doc(as('sam'), 'shops/A/bills/v1'),
+      { items: [{ name: 'Lens', category: 'lens', qty: 2, rate: 900 }], version: 3, ...stamp('sam') }));
+  });
+
+  test('a renamed customer or permanent number is not an edit', async () => {
+    await assertSucceeds(updateDoc(doc(as('sam'), 'shops/A/bills/v1'),
+      { customerName: 'Ramesh K.', keywords: ['ramesh'], ...stamp('sam') }));
+  });
+
+  test('bills saved before versions start at zero', async () => {
+    // b1 has no version field: its first edit writes version 1.
+    await assertFails(updateDoc(doc(as('sam'), 'shops/A/bills/b1'), { notes: 'x', version: 2, ...stamp('sam') }));
+    await assertSucceeds(updateDoc(doc(as('sam'), 'shops/A/bills/b1'), { notes: 'x', version: 1, ...stamp('sam') }));
+  });
+
+  test('payments are capped at 50 and versions must be whole numbers', async () => {
+    const many = Object.fromEntries(Array.from({ length: 51 }, (_, i) => [`p${i}`, pay(1)]));
+    await assertFails(setDoc(doc(as('sam'), 'shops/A/bills/b9'), bill('sam', { payments: many })));
+    await assertFails(setDoc(doc(as('sam'), 'shops/A/bills/b9'), bill('sam', { version: 1.5 })));
+    await assertFails(setDoc(doc(as('sam'), 'shops/A/bills/b9'), bill('sam', { version: -1 })));
+    delete many.p50;
+    await assertSucceeds(setDoc(doc(as('sam'), 'shops/A/bills/b9'), bill('sam', { payments: many, version: 0 })));
   });
 });

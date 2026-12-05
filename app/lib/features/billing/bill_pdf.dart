@@ -65,7 +65,8 @@ Future<Uint8List> buildBillPdf(Bill bill, ShopSettings shop, {Prescription? rx})
                 child: pw.Column(crossAxisAlignment: pw.CrossAxisAlignment.start, children: [
                   pw.Text('Bill to', style: small),
                   pw.Text(bill.customerName, style: bold),
-                  pw.Text('+91 ${bill.customerMobile}', style: const pw.TextStyle(fontSize: 9)),
+                  if (bill.customerMobile.isNotEmpty)
+                    pw.Text('+91 ${bill.customerMobile}', style: const pw.TextStyle(fontSize: 9)),
                 ]),
               ),
               pw.Column(crossAxisAlignment: pw.CrossAxisAlignment.end, children: [

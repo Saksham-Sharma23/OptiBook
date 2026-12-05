@@ -20,6 +20,7 @@ One app serves many shops. Each shop signs in with Google and sees only its own 
 | **Export** | Excel file of customers, prescriptions, bills, items and payments, shared from the phone or saved with a JSON backup to `OptiBook / Exports` in Drive |
 | **Account** | Google or email sign-in, shop setup, app lock (fingerprint / phone PIN), light/dark theme, demo mode with sample data, **Delete shop and account** |
 | **Offline** | Works without internet; data syncs when back online. Bills/Rx made offline get a temporary number (`INV-T-7F3K`) that becomes permanent on reconnect |
+| **Scan Rx** | Photograph a printed prescription slip: the power (SPH, CYL, AXIS, ADD, vision, PD) is read on the phone with Google ML Kit, filled in and highlighted for checking. Also on the power calculator |
 | **Photos** | Uploaded in the background to `OptiBook / Prescriptions / {Customer (mobile)} /` in the owner's Drive, cached on the phone |
 
 ---
@@ -32,7 +33,7 @@ One app serves many shops. Each shop signs in with Google and sees only its own 
 | Database + login | Firebase Authentication + Cloud Firestore (Spark/free plan), region `asia-south1` (Mumbai) |
 | Photos | Google Drive REST API, `drive.file` scope (the app only sees files it created) |
 | PDF / sharing | `pdf`, `printing`, `share_plus`, `url_launcher` |
-| Device | `image_picker`, `flutter_image_compress`, `local_auth`, `shared_preferences` |
+| Device | `image_picker`, `flutter_image_compress`, `local_auth`, `shared_preferences`, `google_mlkit_text_recognition` (Latin model, offline) |
 
 ---
 
@@ -84,6 +85,8 @@ flutter run            # on a connected Android phone or emulator
 ```
 No Firebase account is needed to look around: on the sign-in screen choose **Explore with sample data**.
 
+To build the dev or prod APK and install it on a phone, see [INSTALL.md](INSTALL.md).
+
 ### Connect your own Firebase project
 The repo is configured for the dev project `optibook-4fe9f`. To use another project:
 
@@ -134,6 +137,7 @@ Repository tests use `fake_cloud_firestore`; auth tests use a fake auth service;
 
 | Document | Covers |
 |---|---|
+| [INSTALL.md](INSTALL.md) | Build the dev and prod APKs and install them on a phone |
 | [docs/PROJECT_GUIDE.md](docs/PROJECT_GUIDE.md) | What we're building, features, review of the Optic Tool app |
 | [docs/DEVELOPMENT_PLAN.md](docs/DEVELOPMENT_PLAN.md) | Stack, architecture, all phases with status |
 | [docs/BACKEND_PLAN.md](docs/BACKEND_PLAN.md) | Backend design: data model, rules, Drive photos, Scan Rx, phases B0–B8 |

@@ -28,6 +28,14 @@ class _ShopProfileScreenState extends ConsumerState<ShopProfileScreen> {
   final _footer = TextEditingController();
   List<TextEditingController> _terms = [];
   ShopSettings? _shop;
+  Object? _loadError;
+  bool _saving = false;
+
+  /// The form's contents when it opened, to tell whether anything changed since.
+  String? _initial;
+  String _signature() =>
+      [_name, _owner, _phone, _address, _gstin, _billPrefix, _rxPrefix, _footer, ..._terms].map((c) => c.text.trim()).join('|');
+  bool _hasChanges() => _initial != null && _signature() != _initial;
 
   @override
   void initState() {
@@ -46,6 +54,9 @@ class _ShopProfileScreenState extends ConsumerState<ShopProfileScreen> {
         _footer.text = s.footer;
         _terms = [for (final t in s.terms) TextEditingController(text: t)];
       });
+      _initial = _signature();
+    }).catchError((Object e) {
+      if (mounted) setState(() => _loadError = e);
     });
   }
 
@@ -59,7 +70,21 @@ class _ShopProfileScreenState extends ConsumerState<ShopProfileScreen> {
 
   Future<void> _save() async {
     if (!_form.currentState!.validate()) return;
-    await ref.read(settingsRepositoryProvider).save(_shop!.copyWith(
+    setState(() => _saving = true);
+    try {
+      await _store();
+      if (!mounted) return;
+      Motion.confirm();
+      toast(context, 'Shop details saved');
+      context.pop();
+    } catch (e) {
+      if (mounted) toast(context, 'Couldn’t save the shop details. ${friendlyError(e)}');
+    } finally {
+      if (mounted) setState(() => _saving = false);
+    }
+  }
+
+  Future<void> _store() => ref.read(settingsRepositoryProvider).save(_shop!.copyWith(
           name: _name.text.trim(),
           ownerName: _owner.text.trim(),
           phone: _phone.text.trim(),
@@ -70,11 +95,6 @@ class _ShopProfileScreenState extends ConsumerState<ShopProfileScreen> {
           footer: _footer.text.trim(),
           terms: _terms.map((c) => c.text.trim()).where((t) => t.isNotEmpty).toList(),
         ));
-    if (!mounted) return;
-    Motion.confirm();
-    toast(context, 'Shop details saved');
-    context.pop();
-  }
 
   @override
   Widget build(BuildContext context) {
@@ -90,13 +110,24 @@ class _ShopProfileScreenState extends ConsumerState<ShopProfileScreen> {
     List<TextInputFormatter> max(int n) => [LengthLimitingTextInputFormatter(n)];
     const gap = SizedBox(height: Space.md);
 
-    return PageScaffold(
+    final page = PageScaffold(
       title: 'Shop details',
       large: false,
-      bottomBar: BottomActionBar(child: FilledButton(onPressed: _shop == null ? null : _save, child: const Text('Save'))),
+      bottomBar: BottomActionBar(
+        child: FilledButton(
+          onPressed: _shop == null || _saving ? null : _save,
+          child: _saving
+              ? const SizedBox(width: 20, height: 20, child: CircularProgressIndicator(strokeWidth: 2))
+              : const Text('Save'),
+        ),
+      ),
       slivers: [
         if (_shop == null)
-          const SliverToBoxAdapter(child: Padding(padding: EdgeInsets.all(48), child: Center(child: CircularProgressIndicator(strokeWidth: 2))))
+          SliverToBoxAdapter(
+            child: _loadError != null
+                ? EmptyState(icon: Icons.error_outline, title: 'Couldn’t load the shop details', message: friendlyError(_loadError!))
+                : const ListSkeleton(rows: 4),
+          )
         else
           SliverPadding(
             padding: const EdgeInsets.symmetric(horizontal: Space.page),
@@ -179,5 +210,6 @@ class _ShopProfileScreenState extends ConsumerState<ShopProfileScreen> {
           ),
       ],
     );
+    return UnsavedChangesGuard(hasChanges: _hasChanges, child: page);
   }
 }

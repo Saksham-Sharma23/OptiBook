@@ -192,11 +192,13 @@ service cloud.firestore {
         && optBool(d, 'numberPending');
     }
 
+    // Payments are a map keyed by payment id (schema 3), so two phones adding payments at once
+    // write different keys and both are kept. Bills saved earlier hold a list until upgraded.
     function billOk(d) {
       return d.keys().hasOnly([
           'billNo', 'customerId', 'customerName', 'customerMobile', 'prescriptionId', 'date', 'items',
           'discountType', 'discountValue', 'payments', 'status', 'deliveryDate', 'terms', 'notes',
-          'total', 'balance', 'hasDue', 'dateDay', 'paymentDays', 'numberPending', 'keywords',
+          'total', 'balance', 'hasDue', 'dateDay', 'paymentDays', 'numberPending', 'keywords', 'version',
           'createdBy', 'updatedAt', 'updatedBy', 'schema'])
         && isStr(d, 'billNo', 40)
         && optList(d, 'keywords', 100)
@@ -206,7 +208,8 @@ service cloud.firestore {
         && optStrOrNull(d, 'prescriptionId', 128)
         && d.date is timestamp
         && optList(d, 'items', 100)
-        && optList(d, 'payments', 50)
+        && (!('payments' in d) || ((d.payments is map || d.payments is list) && d.payments.size() <= 50))
+        && (!('version' in d) || (d.version is int && d.version >= 0))
         && optList(d, 'terms', 10)
         && optList(d, 'paymentDays', 50)
         && optIn(d, 'discountType', ['flat', 'percent'])
@@ -219,6 +222,20 @@ service cloud.firestore {
         && optBool(d, 'hasDue')
         && optStr(d, 'dateDay', 10)
         && optBool(d, 'numberPending');
+    }
+
+    // The fields a person edits on a bill (kBillEditFields in lib/data/models/bill.dart).
+    function billEditKeys() {
+      return ['customerId', 'prescriptionId', 'date', 'items', 'discountType', 'discountValue',
+              'status', 'deliveryDate', 'terms', 'notes'];
+    }
+    // An edit must be made from the latest copy: it raises version by exactly one. Anything
+    // else (payments, totals, renamed customer, permanent number) leaves version alone. So an
+    // edit from a copy that another phone has edited since is refused, not silently merged.
+    function billVersionOk() {
+      return changed().hasAny(billEditKeys())
+        ? request.resource.data.get('version', 0) == resource.data.get('version', 0) + 1
+        : request.resource.data.get('version', 0) == resource.data.get('version', 0);
     }
 
     // ------------------------------------------------------------------ paths
@@ -322,7 +339,7 @@ service cloud.firestore {
         allow create: if member(shopId) && billOk(request.resource.data) && stamped()
           && (createdByCaller() || restoring(shopId, id));
         allow update: if member(shopId) && billOk(request.resource.data) && stamped() && createdByKept()
-          && numberKept('billNo') && pendingOnlyClears();
+          && numberKept('billNo') && pendingOnlyClears() && billVersionOk();
         allow delete: if owner(shopId);
       }
 

@@ -43,6 +43,8 @@ class _ShopSetupScreenState extends ConsumerState<ShopSetupScreen> {
       Motion.confirm();
     } on AuthFailure catch (e) {
       if (mounted) toast(context, e.message);
+    } catch (e) {
+      if (mounted) toast(context, friendlyError(e));
     } finally {
       if (mounted) setState(() => _busy = false);
     }

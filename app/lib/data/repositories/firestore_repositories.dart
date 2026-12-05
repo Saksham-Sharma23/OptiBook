@@ -1,16 +1,18 @@
 import 'dart:async';
-import 'dart:developer' as dev;
 import 'dart:math';
 
 import 'package:cloud_firestore/cloud_firestore.dart';
 
+import '../../core/telemetry.dart';
 import '../models/bill.dart';
 import '../models/customer.dart';
+import '../models/parse.dart';
 import '../models/prescription.dart';
 import '../models/shop.dart';
 import '../models/trash.dart';
 import '../search.dart';
 import '../session.dart';
+import '../sync_status.dart';
 import 'repositories.dart';
 
 // ---------------------------------------------------------------------------
@@ -20,13 +22,15 @@ import 'repositories.dart';
 //          shops/{shopId}  (document fields = ShopSettings)
 //
 // Writes are NOT awaited: Firestore applies them to the on-device cache at once
-// and syncs when online, so saving never hangs offline. Errors (e.g. rules
-// rejections) are logged.
+// and syncs when online, so saving never hangs offline. Each one is reported to
+// WriteTracker, which shows "N waiting" until the server confirms it and tells
+// the user if the server refuses it (see sync_status.dart).
 // ---------------------------------------------------------------------------
 
-/// Schema version written on every document, for migrations.
-/// 1: first release. 2: search `keywords` (older records are upgraded by `upgradeOldRecords`).
-const kSchemaVersion = 2;
+/// Schema version written on every document, for migrations (older records are upgraded
+/// by `upgradeOldRecords`). 1: first release. 2: search `keywords`.
+/// 3: bill payments stored as a map keyed by payment id (was a list).
+const kSchemaVersion = 3;
 
 /// Model fields stored as Firestore Timestamps (models keep ISO strings).
 const _dateKeys = {'createdAt', 'date', 'deliveryDate'};
@@ -39,7 +43,7 @@ const kTrashBatch = 5;
 const _serverTimeout = Duration(seconds: 30);
 
 Object? toFirestore(Object? value, [String? key]) {
-  if (value is Map) return value.map((k, v) => MapEntry(k, toFirestore(v, k as String)));
+  if (value is Map) return value.map<String, Object?>((k, v) => MapEntry('$k', toFirestore(v, '$k')));
   if (value is List) return value.map((e) => toFirestore(e)).toList();
   if (value is String && key != null && _dateKeys.contains(key)) return Timestamp.fromDate(DateTime.parse(value));
   return value;
@@ -55,9 +59,34 @@ Object? fromFirestore(Object? value) {
 Map<String, dynamic> _read(DocumentSnapshot<Map<String, dynamic>> d) =>
     (fromFirestore(d.data()) as Map).cast<String, dynamic>();
 
+/// [what] names the change for the user, starting a sentence: "Bill INV-0042".
+/// Its first word ("Bill", "Customer") is all that goes into the crash report:
+/// the rest can be a customer's name.
 void _fireAndForget(Future<void> write, String what) {
-  write.catchError((Object e) => dev.log('Firestore write failed: $what', error: e, name: 'optibook'));
+  WriteTracker.instance.track(write, what);
+  write.catchError((Object e, StackTrace st) {
+    Telemetry.error(e, st, reason: 'Write refused: ${what.split(' ').first}');
+  });
 }
+
+/// Ids of unreadable records already reported this session, so a list that keeps
+/// updating doesn't report the same one again and again.
+final _reportedBad = <String>{};
+
+/// Every readable record of [docs]. An unreadable one is skipped (and reported once)
+/// instead of stopping the whole list from loading.
+List<T> _readAll<T>(
+  Iterable<DocumentSnapshot<Map<String, dynamic>>> docs,
+  T Function(DocumentSnapshot<Map<String, dynamic>>) read,
+) => readEach(
+  docs,
+  read,
+  onBad: (d, e) {
+    if (_reportedBad.add(d.reference.path)) {
+      Telemetry.error(e, null, reason: 'Unreadable ${d.reference.parent.id} record ${d.id}');
+    }
+  },
+);
 
 /// Shared helpers for one shop's data.
 class _ShopStore {
@@ -74,15 +103,27 @@ class _ShopStore {
 
   /// Adds audit fields to a document body.
   Map<String, dynamic> stamped(Map<String, dynamic> body, {required bool create}) => {
-        ...(toFirestore(body) as Map).cast<String, dynamic>(),
-        ...audit,
-        if (create) 'createdBy': session.uid,
-        'schema': kSchemaVersion,
-      };
+    ...(toFirestore(body) as Map).cast<String, dynamic>(),
+    ...audit,
+    if (create) 'createdBy': session.uid,
+    'schema': kSchemaVersion,
+  };
 
   Future<ShopSettings> settings() async {
     final d = await shop.get();
     return d.exists ? ShopSettings.fromMap(_read(d)) : const ShopSettings();
+  }
+
+  /// What [nextNumber] would most likely give, without taking it. Reads the
+  /// counter (from the server, or the phone's copy when offline).
+  Future<String?> peekNumber(String type, String prefix) async {
+    try {
+      final snap = await col('counters').doc(type).get().timeout(const Duration(seconds: 4));
+      final next = ((snap.data()?['value'] as num?)?.toInt() ?? 0) + 1;
+      return '$prefix-${next.toString().padLeft(4, '0')}';
+    } catch (_) {
+      return null;
+    }
   }
 
   /// Next gap-free number from `counters/{type}` (e.g. INV-0042).
@@ -91,15 +132,17 @@ class _ShopStore {
   Future<({String number, bool pending})> nextNumber(String type, String prefix) async {
     final ref = col('counters').doc(type);
     try {
-      final n = await db.runTransaction<int>((tx) async {
-        final snap = await tx.get(ref);
-        final next = ((snap.data()?['value'] as num?)?.toInt() ?? 0) + 1;
-        tx.set(ref, {'value': next});
-        return next;
-      }).timeout(const Duration(seconds: 6));
+      final n = await db
+          .runTransaction<int>((tx) async {
+            final snap = await tx.get(ref);
+            final next = ((snap.data()?['value'] as num?)?.toInt() ?? 0) + 1;
+            tx.set(ref, {'value': next});
+            return next;
+          })
+          .timeout(const Duration(seconds: 6));
       return (number: '$prefix-${n.toString().padLeft(4, '0')}', pending: false);
     } catch (e) {
-      dev.log('Counter $type unavailable, using a temporary number', error: e, name: 'optibook');
+      Telemetry.log('Counter $type unavailable ($e), using a temporary number');
       const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
       final r = Random();
       final tmp = List.generate(4, (_) => chars[r.nextInt(chars.length)]).join();
@@ -128,26 +171,31 @@ class _ShopStore {
     var fixed = 0;
     for (final d in snap.docs) {
       try {
-        final ok = await db.runTransaction<bool>((tx) async {
-          final current = await tx.get(d.reference);
-          final data = current.data();
-          if (data?['numberPending'] != true) return false;
-          final c = await tx.get(counterRef);
-          final next = ((c.data()?['value'] as num?)?.toInt() ?? 0) + 1;
-          final number = '$prefix-${next.toString().padLeft(4, '0')}';
-          tx.set(counterRef, {'value': next});
-          tx.update(d.reference, {
-            field: number,
-            'numberPending': false,
-            'keywords': billKeywords(
-                data!['customerName'] as String? ?? '', data['customerMobile'] as String? ?? '', number),
-            ...audit,
-          });
-          return true;
-        }).timeout(const Duration(seconds: 6));
+        final ok = await db
+            .runTransaction<bool>((tx) async {
+              final current = await tx.get(d.reference);
+              final data = current.data();
+              if (data?['numberPending'] != true) return false;
+              final c = await tx.get(counterRef);
+              final next = ((c.data()?['value'] as num?)?.toInt() ?? 0) + 1;
+              final number = '$prefix-${next.toString().padLeft(4, '0')}';
+              tx.set(counterRef, {'value': next});
+              tx.update(d.reference, {
+                field: number,
+                'numberPending': false,
+                'keywords': billKeywords(
+                  data!['customerName'] as String? ?? '',
+                  data['customerMobile'] as String? ?? '',
+                  number,
+                ),
+                ...audit,
+              });
+              return true;
+            })
+            .timeout(const Duration(seconds: 6));
         if (ok) fixed++;
       } catch (e) {
-        dev.log('Still offline; temporary numbers kept for now', error: e, name: 'optibook');
+        Telemetry.log('Still offline ($e); temporary numbers kept for now');
         break;
       }
     }
@@ -200,7 +248,7 @@ class _ShopStore {
           });
           b.delete(d.reference);
         },
-    ], 'trash $groupId');
+    ], 'Moving to Trash');
   }
 
   void _batchedPairs(List<void Function(WriteBatch)> ops, String what) => batched(ops, what, size: kTrashBatch);
@@ -208,8 +256,11 @@ class _ShopStore {
   /// Puts trashed records back. Customers go first, so a restored bill never
   /// points at a customer that isn't there yet.
   void restoreFromTrash(List<DocumentSnapshot<Map<String, dynamic>>> entries) {
-    final ordered = [...entries]..sort((a, b) => (a.data()?['collection'] == 'customers' ? 0 : 1)
-        .compareTo(b.data()?['collection'] == 'customers' ? 0 : 1));
+    final ordered = [...entries]
+      ..sort(
+        (a, b) =>
+            (a.data()?['collection'] == 'customers' ? 0 : 1).compareTo(b.data()?['collection'] == 'customers' ? 0 : 1),
+      );
     _batchedPairs([
       for (final e in ordered)
         if (kTrashCollections.contains(e.data()?['collection']))
@@ -225,7 +276,7 @@ class _ShopStore {
             });
             b.delete(e.reference);
           },
-    ], 'restore');
+    ], 'Restoring from Trash');
   }
 
   /// Adds keywords to up to [kUpgradeBatch] documents saved before schema 2.
@@ -234,12 +285,17 @@ class _ShopStore {
     if (q.docs.isEmpty) return 0;
     batched([
       for (final d in q.docs)
-        (b) => b.update(d.reference, {
-              'keywords': keywordsOf(collection, d.id, _read(d)),
-              'schema': kSchemaVersion,
-              ...audit,
-            }),
-    ], 'upgrade $collection');
+        (b) {
+          final raw = _read(d);
+          b.update(d.reference, {
+            'keywords': keywordsOf(collection, d.id, raw),
+            if (collection == 'bills' && raw['payments'] is List)
+              'payments': toFirestore({for (final p in Payment.listFrom(raw['payments'])) p.id: p.toMap()}),
+            'schema': kSchemaVersion,
+            ...audit,
+          });
+        },
+    ], 'Updating older records');
     return q.docs.length;
   }
 }
@@ -290,7 +346,7 @@ class FirestoreCustomerRepository implements CustomerRepository {
 
   CollectionReference<Map<String, dynamic>> get _col => _s.col('customers');
   Customer _model(DocumentSnapshot<Map<String, dynamic>> d) => Customer.fromMap(d.id, _read(d));
-  List<Customer> _list(QuerySnapshot<Map<String, dynamic>> q) => q.docs.map(_model).toList();
+  List<Customer> _list(QuerySnapshot<Map<String, dynamic>> q) => _readAll(q.docs, _model);
 
   @override
   Stream<List<Customer>> watchPage({int limit = kPageSize}) =>
@@ -300,11 +356,7 @@ class FirestoreCustomerRepository implements CustomerRepository {
   Stream<List<Customer>> search(String query, {int limit = kSearchLimit}) {
     final q = _keywordQuery(_col, query);
     if (q == null) return watchPage(limit: limit);
-    return q
-        .orderBy('nameLower')
-        .limit(limit)
-        .snapshots()
-        .map((s) => _list(s).where((c) => c.matches(query)).toList());
+    return q.orderBy('nameLower').limit(limit).snapshots().map((s) => _list(s).where((c) => c.matches(query)).toList());
   }
 
   @override
@@ -331,7 +383,7 @@ class FirestoreCustomerRepository implements CustomerRepository {
         : customer;
     _fireAndForget(
       _col.doc(saved.id).set(_s.stamped(saved.toMap(), create: create), SetOptions(merge: true)),
-      'customer ${saved.id}',
+      'Customer ${saved.name}',
     );
 
     // Keep the copied name/mobile (and the search keywords built from them) on
@@ -340,15 +392,15 @@ class FirestoreCustomerRepository implements CustomerRepository {
       final rx = await _s.col('prescriptions').where('customerId', isEqualTo: saved.id).get();
       final bills = await _s.col('bills').where('customerId', isEqualTo: saved.id).get();
       Map<String, Object> patch(String number) => {
-            'customerName': saved.name,
-            'customerMobile': saved.mobile,
-            'keywords': billKeywords(saved.name, saved.mobile, number),
-            ..._s.audit,
-          };
+        'customerName': saved.name,
+        'customerMobile': saved.mobile,
+        'keywords': billKeywords(saved.name, saved.mobile, number),
+        ..._s.audit,
+      };
       _s.batched([
         for (final d in rx.docs) (b) => b.update(d.reference, patch(d.data()['rxNo'] as String? ?? '')),
         for (final d in bills.docs) (b) => b.update(d.reference, patch(d.data()['billNo'] as String? ?? '')),
-      ], 'rename ${saved.id}');
+      ], 'Updating ${saved.name}’s bills and prescriptions');
     }
     return saved;
   }
@@ -366,7 +418,7 @@ class FirestoreCustomerRepository implements CustomerRepository {
   Future<int?> count() => _s.count(_col);
 
   @override
-  Future<List<Customer>> all() async => (await _s.allFromServer(_col.orderBy('nameLower'))).map(_model).toList();
+  Future<List<Customer>> all() async => _readAll(await _s.allFromServer(_col.orderBy('nameLower')), _model);
 
   @override
   Future<int> upgradeOldRecords() => _s.upgrade('customers');
@@ -378,7 +430,7 @@ class FirestorePrescriptionRepository implements PrescriptionRepository {
 
   CollectionReference<Map<String, dynamic>> get _col => _s.col('prescriptions');
   Prescription _model(DocumentSnapshot<Map<String, dynamic>> d) => Prescription.fromMap(d.id, _read(d));
-  List<Prescription> _list(QuerySnapshot<Map<String, dynamic>> q) => q.docs.map(_model).toList();
+  List<Prescription> _list(QuerySnapshot<Map<String, dynamic>> q) => _readAll(q.docs, _model);
 
   @override
   Stream<List<Prescription>> watchRecent({int limit = kPageSize, DateTime? from, DateTime? to}) {
@@ -404,11 +456,8 @@ class FirestorePrescriptionRepository implements PrescriptionRepository {
   }
 
   @override
-  Stream<List<Prescription>> watchForCustomer(String customerId) => _col
-      .where('customerId', isEqualTo: customerId)
-      .orderBy('date', descending: true)
-      .snapshots()
-      .map(_list);
+  Stream<List<Prescription>> watchForCustomer(String customerId) =>
+      _col.where('customerId', isEqualTo: customerId).orderBy('date', descending: true).snapshots().map(_list);
 
   @override
   Stream<Prescription?> watch(String id) => _col.doc(id).snapshots().map((d) => d.exists ? _model(d) : null);
@@ -435,7 +484,7 @@ class FirestorePrescriptionRepository implements PrescriptionRepository {
         ..._s.stamped(saved.toMap(), create: create),
         if (create) 'numberPending': pending,
       }, SetOptions(merge: true)),
-      'prescription ${saved.id}',
+      'Prescription ${saved.rxNo}',
     );
     return saved;
   }
@@ -448,14 +497,16 @@ class FirestorePrescriptionRepository implements PrescriptionRepository {
 
   @override
   Future<List<Prescription>> all() async =>
-      (await _s.allFromServer(_col.orderBy('date', descending: true))).map(_model).toList();
+      _readAll(await _s.allFromServer(_col.orderBy('date', descending: true)), _model);
 
   @override
   Future<int> upgradeOldRecords() => _s.upgrade('prescriptions');
 
   @override
-  Future<int> finalizePendingNumbers() =>
-      _s.finalizePending(collection: 'prescriptions', counter: 'rx', field: 'rxNo');
+  Future<int> finalizePendingNumbers() => _s.finalizePending(collection: 'prescriptions', counter: 'rx', field: 'rxNo');
+
+  @override
+  Future<String?> previewNextNumber() async => _s.peekNumber('rx', (await _s.settings()).rxPrefix);
 }
 
 class FirestoreBillRepository implements BillRepository {
@@ -463,9 +514,41 @@ class FirestoreBillRepository implements BillRepository {
   final _ShopStore _s;
 
   CollectionReference<Map<String, dynamic>> get _col => _s.col('bills');
-  Bill _model(DocumentSnapshot<Map<String, dynamic>> d) => Bill.fromMap(d.id, _read(d));
-  List<Bill> _list(QuerySnapshot<Map<String, dynamic>> q) => q.docs.map(_model).toList();
+  Bill _model(DocumentSnapshot<Map<String, dynamic>> d) {
+    final raw = _read(d);
+    final bill = Bill.fromMap(d.id, raw);
+    _repairTotals(d, bill, raw);
+    return bill;
+  }
+
+  List<Bill> _list(QuerySnapshot<Map<String, dynamic>> q) => _readAll(q.docs, _model);
   static int _newestFirst(Bill a, Bill b) => b.date.compareTo(a.date);
+
+  /// Bills whose totals were repaired this session (id → the updatedAt repaired), so a
+  /// repair is sent once even though the bill appears in several lists.
+  static final _repaired = <String, Object?>{};
+
+  /// Two phones changing a bill at the same moment can leave its stored total, balance
+  /// or payment days out of step with its items and payments (each phone worked them
+  /// out from what it had). Lists and the dues query rely on them, so the first phone
+  /// to read the server's copy puts them right. Only the derived fields are written.
+  void _repairTotals(DocumentSnapshot<Map<String, dynamic>> d, Bill bill, Map<String, dynamic> raw) {
+    if (d.metadata.hasPendingWrites || d.metadata.isFromCache) return;
+    if (!billTotalsStale(bill, raw)) return;
+    final stamp = raw['updatedAt'];
+    if (_repaired.containsKey(d.id) && _repaired[d.id] == stamp) return;
+    _repaired[d.id] = stamp;
+    _fireAndForget(
+      d.reference.update({
+        'total': bill.total,
+        'balance': bill.balance,
+        'hasDue': bill.hasDue,
+        'paymentDays': {for (final p in bill.payments) dayKey(p.date)}.toList(),
+        ..._s.audit,
+      }),
+      'Bill ${bill.billNo} totals',
+    );
+  }
 
   @override
   Stream<List<Bill>> watchRecent({int limit = kPageSize, OrderStatus? status}) {
@@ -508,11 +591,8 @@ class FirestoreBillRepository implements BillRepository {
   }
 
   @override
-  Stream<List<Bill>> watchForCustomer(String customerId) => _col
-      .where('customerId', isEqualTo: customerId)
-      .orderBy('date', descending: true)
-      .snapshots()
-      .map(_list);
+  Stream<List<Bill>> watchForCustomer(String customerId) =>
+      _col.where('customerId', isEqualTo: customerId).orderBy('date', descending: true).snapshots().map(_list);
 
   @override
   Stream<Bill?> watch(String id) => _col.doc(id).snapshots().map((d) => d.exists ? _model(d) : null);
@@ -524,24 +604,66 @@ class FirestoreBillRepository implements BillRepository {
   }
 
   @override
-  Future<Bill> save(Bill bill) async {
-    final create = bill.id.isEmpty;
-    var saved = bill;
-    var pending = false;
-    if (create) {
-      final settings = await _s.settings();
-      final n = await _s.nextNumber('bill', settings.billPrefix);
-      pending = n.pending;
-      saved = Bill.fromMap(_col.doc().id, bill.toMap()..['billNo'] = n.number);
-    }
+  Future<Bill> save(Bill bill, {Bill? original}) async {
+    if (bill.id.isNotEmpty) return _update(bill, original);
+    final settings = await _s.settings();
+    final n = await _s.nextNumber('bill', settings.billPrefix);
+    final saved = Bill.fromMap(_col.doc().id, bill.toMap()..['billNo'] = n.number);
     _fireAndForget(
-      _col.doc(saved.id).set({
-        ..._s.stamped(saved.toMap(), create: create),
-        if (create) 'numberPending': pending,
-      }, SetOptions(merge: true)),
-      'bill ${saved.id}',
+      _col.doc(saved.id).set({..._s.stamped(saved.toMap(), create: true), 'numberPending': n.pending}),
+      'Bill ${saved.billNo}',
     );
     return saved;
+  }
+
+  /// Writes only what changed since [original] (see [BillPatch]): changed fields by
+  /// name, and each added or removed payment under its own id. The version goes up
+  /// only when an edit field changed; the rules refuse it if [original] is out of date.
+  Future<Bill> _update(Bill bill, Bill? original) async {
+    if (original == null) throw ArgumentError('Updating a bill needs the copy it was changed from');
+    final patch = BillPatch(original, bill);
+    if (patch.isEmpty) return bill;
+    final ref = _col.doc(bill.id);
+    // The phone's copy, so the result shows payments other phones added meanwhile.
+    DocumentSnapshot<Map<String, dynamic>>? cached;
+    try {
+      cached = await ref.get(const GetOptions(source: Source.cache));
+    } catch (_) {
+      cached = null; // Not on this phone yet; the server's copy is used when it lands.
+    }
+    final raw = cached != null && cached.exists ? _read(cached) : null;
+    final current = raw == null ? original : Bill.fromMap(bill.id, raw);
+    final result = patch.applyTo(current);
+
+    final body = <String, Object?>{
+      for (final e in patch.fields.entries) e.key: toFirestore(e.value, e.key),
+      if (patch.version != null) 'version': patch.version,
+      // Derived fields, worked out from this phone's copy. If another phone changed the
+      // bill at the same time, the next read of the server's copy repairs them.
+      'total': result.total,
+      'balance': result.balance,
+      'hasDue': result.hasDue,
+      ..._s.audit,
+    };
+    if (raw != null && raw['payments'] is List) {
+      // Saved before payment ids: store every payment under its id in one go (schema 3).
+      body['payments'] = toFirestore({for (final p in result.payments) p.id: p.toMap()});
+      body['paymentDays'] = {for (final p in result.payments) dayKey(p.date)}.toList();
+    } else {
+      for (final p in patch.added) {
+        body['payments.${p.id}'] = toFirestore(p.toMap());
+      }
+      for (final id in patch.removed) {
+        body['payments.$id'] = FieldValue.delete();
+      }
+      if (patch.added.isNotEmpty) {
+        body['paymentDays'] = FieldValue.arrayUnion({for (final p in patch.added) dayKey(p.date)}.toList());
+      } else if (patch.removed.isNotEmpty) {
+        body['paymentDays'] = {for (final p in result.payments) dayKey(p.date)}.toList();
+      }
+    }
+    _fireAndForget(ref.update(body), 'Bill ${bill.billNo}');
+    return result;
   }
 
   @override
@@ -551,13 +673,16 @@ class FirestoreBillRepository implements BillRepository {
   Future<int?> count() => _s.count(_col);
 
   @override
-  Future<List<Bill>> all() async => (await _s.allFromServer(_col.orderBy('date', descending: true))).map(_model).toList();
+  Future<List<Bill>> all() async => _readAll(await _s.allFromServer(_col.orderBy('date', descending: true)), _model);
 
   @override
   Future<int> upgradeOldRecords() => _s.upgrade('bills');
 
   @override
   Future<int> finalizePendingNumbers() => _s.finalizePending(collection: 'bills', counter: 'bill', field: 'billNo');
+
+  @override
+  Future<String?> previewNextNumber() async => _s.peekNumber('bill', (await _s.settings()).billPrefix);
 }
 
 class FirestoreTrashRepository implements TrashRepository {
@@ -582,17 +707,12 @@ class FirestoreTrashRepository implements TrashRepository {
       (await _s.trash.where('groupId', isEqualTo: groupId).get()).docs;
 
   @override
-  Stream<List<TrashEntry>> watch() => _s.trash
-      .orderBy('deletedAt', descending: true)
-      .limit(500)
-      .snapshots()
-      .map((q) => q.docs.map(_entry).toList());
+  Stream<List<TrashEntry>> watch() =>
+      _s.trash.orderBy('deletedAt', descending: true).limit(500).snapshots().map((q) => q.docs.map(_entry).toList());
 
   @override
   Future<void> restore(String groupId) async {
-    final entries = <String, DocumentSnapshot<Map<String, dynamic>>>{
-      for (final d in await _group(groupId)) d.id: d,
-    };
+    final entries = <String, DocumentSnapshot<Map<String, dynamic>>>{for (final d in await _group(groupId)) d.id: d};
     // A bill or prescription needs its customer: bring the customer back too if
     // they are in the Trash, with whatever was deleted along with them.
     final customerIds = {
@@ -613,20 +733,20 @@ class FirestoreTrashRepository implements TrashRepository {
   @override
   Future<void> purge(String groupId) async {
     final docs = await _group(groupId);
-    _s.batched([for (final d in docs) (b) => b.delete(d.reference)], 'purge $groupId');
+    _s.batched([for (final d in docs) (b) => b.delete(d.reference)], 'Deleting from Trash');
   }
 
   @override
   Future<void> empty() async {
     final docs = (await _s.trash.get()).docs;
-    _s.batched([for (final d in docs) (b) => b.delete(d.reference)], 'empty trash');
+    _s.batched([for (final d in docs) (b) => b.delete(d.reference)], 'Emptying the Trash');
   }
 
   @override
   Future<int> purgeExpired({DateTime? now}) async {
     final cutoff = (now ?? DateTime.now()).subtract(kTrashKeep);
     final docs = (await _s.trash.where('deletedAt', isLessThan: Timestamp.fromDate(cutoff)).limit(400).get()).docs;
-    _s.batched([for (final d in docs) (b) => b.delete(d.reference)], 'purge expired');
+    _s.batched([for (final d in docs) (b) => b.delete(d.reference)], 'Trash clean-up');
     return docs.length;
   }
 }
@@ -643,11 +763,6 @@ class FirestoreSettingsRepository implements SettingsRepository {
   Future<ShopSettings> get() => _s.settings();
 
   @override
-  Future<void> save(ShopSettings settings) async => _fireAndForget(
-        _s.shop.set({
-          ...settings.toMap(),
-          ..._s.audit,
-        }, SetOptions(merge: true)),
-        'settings',
-      );
+  Future<void> save(ShopSettings settings) async =>
+      _fireAndForget(_s.shop.set({...settings.toMap(), ..._s.audit}, SetOptions(merge: true)), 'Shop details');
 }

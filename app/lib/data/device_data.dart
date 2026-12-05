@@ -1,5 +1,4 @@
 import 'dart:async';
-import 'dart:developer' as dev;
 import 'dart:io';
 
 import 'package:cloud_firestore/cloud_firestore.dart';
@@ -12,6 +11,8 @@ import 'photos/photo_cloud.dart' show kDriveCustomerFoldersPref, kDriveFolderPre
 import 'photos/photo_sync.dart' show kPendingUploadsPref;
 import 'prefs.dart';
 import 'session.dart';
+import 'sync_status.dart';
+import '../core/telemetry.dart';
 
 /// Preferences that belong to the signed-in shop. Device settings (app lock,
 /// hide in recent apps) are kept on sign-out.
@@ -20,7 +21,9 @@ const kShopScopedPrefs = [kPendingUploadsPref, kDriveFolderPref, kDriveCustomerF
 /// Folders under the app's storage that hold shop photos.
 const _photoFolders = ['rx_photos', 'drive_photos'];
 
-final deviceDataProvider = Provider<DeviceData>((ref) => DeviceData(ref.watch(firestoreProvider), ref.watch(prefsProvider)));
+final deviceDataProvider = Provider<DeviceData>(
+  (ref) => DeviceData(ref.watch(firestoreProvider), ref.watch(prefsProvider)),
+);
 
 /// The signed-in shop's data stored on this phone: Firestore's offline copy,
 /// prescription photos and shop preferences.
@@ -52,8 +55,9 @@ class DeviceData {
       await _db.terminate();
       await _db.clearPersistence();
     } catch (e) {
-      dev.log('Could not clear the Firestore cache', error: e, name: 'optibook');
+      Telemetry.error(e, null, reason: 'Could not clear the Firestore cache');
     }
+    WriteTracker.instance.reset(); // their unsent writes were just deleted with the cache
     for (final key in kShopScopedPrefs) {
       await _prefs?.remove(key);
     }
@@ -67,7 +71,7 @@ class DeviceData {
         }
       }
     } catch (e) {
-      dev.log('Could not delete photo folders', error: e, name: 'optibook');
+      Telemetry.error(e, null, reason: 'Could not delete photo folders');
     }
   }
 }

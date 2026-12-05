@@ -305,12 +305,13 @@ ThemeData buildTheme(Brightness brightness) {
       selectedIcon: const Icon(Icons.check, size: 16),
     ),
     navigationBarTheme: NavigationBarThemeData(
-      backgroundColor: t.surface,
+      // The pill around the bar is drawn by the shell (router.dart), so the bar itself is clear.
+      backgroundColor: Colors.transparent,
       surfaceTintColor: Colors.transparent,
       elevation: 0,
-      height: 68,
+      height: 64,
       indicatorColor: t.accentSoft,
-      indicatorShape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(Radii.md)),
+      indicatorShape: const StadiumBorder(),
       labelBehavior: NavigationDestinationLabelBehavior.alwaysShow,
       iconTheme: WidgetStateProperty.resolveWith(
         (s) => IconThemeData(size: 22, color: s.contains(WidgetState.selected) ? t.accent : t.textTertiary),

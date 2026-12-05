@@ -18,14 +18,12 @@ class CustomerDetailScreen extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final c = ref.watch(customerProvider(customerId)).value;
-    if (c == null) {
-      return Scaffold(
-        appBar: AppBar(),
-        body: const EmptyState(icon: Icons.person_off_outlined, title: 'Customer not found'),
-      );
-    }
-    return _CustomerDetail(customer: c);
+    return detailPage<Customer>(
+      value: ref.watch(customerProvider(customerId)),
+      notFound: 'Customer not found',
+      icon: Icons.person_off_outlined,
+      builder: (c) => _CustomerDetail(customer: c),
+    );
   }
 }
 
@@ -44,7 +42,8 @@ class _CustomerDetail extends ConsumerWidget {
     );
     if (!ok) return;
     final trash = ref.read(trashRepositoryProvider);
-    await ref.read(customerRepositoryProvider).delete(customer.id);
+    final customers = ref.read(customerRepositoryProvider);
+    if (!context.mounted || !await runWithProgress(context, 'Moving to Trash…', () => customers.delete(customer.id))) return;
     if (context.mounted) {
       toast(context, 'Moved to Trash', actionLabel: 'Undo', onAction: () => trash.restore(customer.id));
       context.pop();
@@ -120,7 +119,9 @@ class _CustomerDetail extends ConsumerWidget {
                             child: Column(
                               crossAxisAlignment: CrossAxisAlignment.start,
                               children: [
-                                Text('+91 ${c.mobile}', style: context.text.titleMedium?.copyWith(fontFeatures: tabular)),
+                                Text(c.mobile.isEmpty ? 'No mobile number' : '+91 ${c.mobile}',
+                                    style: context.text.titleMedium?.copyWith(
+                                        fontFeatures: tabular, color: c.mobile.isEmpty ? t.textTertiary : null)),
                                 if (meta.isNotEmpty) ...[
                                   const SizedBox(height: 2),
                                   Text(meta, style: context.text.bodyMedium),
@@ -130,6 +131,7 @@ class _CustomerDetail extends ConsumerWidget {
                           ),
                         ],
                       ),
+                      if (c.mobile.isNotEmpty) ...[
                       const SizedBox(height: Space.lg),
                       Row(
                         children: [
@@ -150,6 +152,7 @@ class _CustomerDetail extends ConsumerWidget {
                           ),
                         ],
                       ),
+                      ],
                       if (c.address.isNotEmpty) ...[
                         const SizedBox(height: Space.lg),
                         Row(

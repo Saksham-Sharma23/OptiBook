@@ -97,7 +97,7 @@ class _CustomersScreenState extends ConsumerState<CustomersScreen> {
                             GroupRow(
                               leading: Avatar(c.initials),
                               title: c.name,
-                              subtitle: [c.mobile, if (c.city.isNotEmpty) c.city].join('  ·  '),
+                              subtitle: [if (c.mobile.isNotEmpty) c.mobile, if (c.city.isNotEmpty) c.city].join('  ·  '),
                               trailing: dues[c.id] == null
                                   ? null
                                   : Text('${money(dues[c.id]!)} due',

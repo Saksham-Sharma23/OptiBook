@@ -38,12 +38,16 @@ class PowerGridEditor extends StatelessWidget {
     required this.left,
     required this.onRightChanged,
     required this.onLeftChanged,
+    this.highlighted = const {},
   });
 
   final EyePower right;
   final EyePower left;
   final ValueChanged<EyePower> onRightChanged;
   final ValueChanged<EyePower> onLeftChanged;
+
+  /// Cells to point out, e.g. values read from a photo: `right.sph`, `left.axis`.
+  final Set<String> highlighted;
 
   @override
   Widget build(BuildContext context) {
@@ -60,9 +64,9 @@ class PowerGridEditor extends StatelessWidget {
           ],
         ),
         const SizedBox(height: Space.sm),
-        _EyeRow(code: 'OD', name: 'Right', power: right, onChanged: onRightChanged),
+        _EyeRow(code: 'OD', name: 'Right', power: right, onChanged: onRightChanged, highlighted: highlighted),
         const SizedBox(height: Space.sm),
-        _EyeRow(code: 'OS', name: 'Left', power: left, onChanged: onLeftChanged),
+        _EyeRow(code: 'OS', name: 'Left', power: left, onChanged: onLeftChanged, highlighted: highlighted),
         Align(
           alignment: Alignment.centerRight,
           child: TextButton.icon(
@@ -82,15 +86,23 @@ class PowerGridEditor extends StatelessWidget {
 }
 
 class _EyeRow extends StatelessWidget {
-  const _EyeRow({required this.code, required this.name, required this.power, required this.onChanged});
+  const _EyeRow({
+    required this.code,
+    required this.name,
+    required this.power,
+    required this.onChanged,
+    this.highlighted = const {},
+  });
   final String code;
   final String name;
   final EyePower power;
   final ValueChanged<EyePower> onChanged;
+  final Set<String> highlighted;
 
   @override
   Widget build(BuildContext context) {
     final hasCyl = power.cyl != null && power.cyl != 0;
+    bool lit(String field) => highlighted.contains('${name.toLowerCase()}.$field');
     return Row(
       children: [
         SizedBox(width: 52, child: EyeLabel(code: code, name: name)),
@@ -98,6 +110,7 @@ class _EyeRow extends StatelessWidget {
           child: _Cell(
             text: Optics.power(power.sph),
             label: '$name SPH',
+            highlight: lit('sph'),
             onTap: () async {
               final v = await pickPower(context, title: '$name eye · SPH', values: Optics.sphValues, current: power.sph);
               if (v != null) onChanged(power.copyWith(sph: () => v.value));
@@ -108,6 +121,7 @@ class _EyeRow extends StatelessWidget {
           child: _Cell(
             text: Optics.power(power.cyl),
             label: '$name CYL',
+            highlight: lit('cyl'),
             onTap: () async {
               final v = await pickPower(context, title: '$name eye · CYL', values: Optics.cylValues, current: power.cyl);
               if (v != null) {
@@ -121,7 +135,9 @@ class _EyeRow extends StatelessWidget {
           child: _Cell(
             text: Optics.axis(power.axis),
             label: '$name axis',
+            highlight: lit('axis'),
             enabled: hasCyl,
+            warning: Optics.missingAxis(power),
             onTap: () async {
               final v = await pickAxis(context, title: '$name eye · AXIS', current: power.axis);
               if (v != null) onChanged(power.copyWith(axis: () => v.value));
@@ -132,6 +148,7 @@ class _EyeRow extends StatelessWidget {
           child: _Cell(
             text: Optics.power(power.add),
             label: '$name ADD',
+            highlight: lit('add'),
             onTap: () async {
               final v = await pickPower(context, title: '$name eye · ADD', values: Optics.addValues, current: power.add);
               if (v != null) onChanged(power.copyWith(add: () => v.value));
@@ -144,11 +161,24 @@ class _EyeRow extends StatelessWidget {
 }
 
 class _Cell extends StatelessWidget {
-  const _Cell({required this.text, required this.onTap, required this.label, this.enabled = true});
+  const _Cell({
+    required this.text,
+    required this.onTap,
+    required this.label,
+    this.enabled = true,
+    this.warning = false,
+    this.highlight = false,
+  });
   final String text;
   final VoidCallback onTap;
   final String label;
   final bool enabled;
+
+  /// To be checked (e.g. read from a photo): tinted in the accent colour.
+  final bool highlight;
+
+  /// Needs a value (e.g. AXIS when CYL is set): outlined in the warning colour.
+  final bool warning;
 
   @override
   Widget build(BuildContext context) {
@@ -159,10 +189,21 @@ class _Cell extends StatelessWidget {
       child: Semantics(
         button: true,
         enabled: enabled,
-        label: '$label ${empty ? 'not set' : text}',
+        label: '$label ${empty ? 'not set' : text}${warning ? ', needed' : ''}${highlight ? ', please check' : ''}',
         child: Material(
-          color: enabled ? t.surfaceMuted : t.surfaceMuted.withValues(alpha: 0.45),
-          borderRadius: BorderRadius.circular(Radii.sm + 2),
+          color: warning
+              ? t.warningSoft
+              : highlight
+                  ? t.accentSoft
+                  : (enabled ? t.surfaceMuted : t.surfaceMuted.withValues(alpha: 0.45)),
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(Radii.sm + 2),
+            side: warning
+                ? BorderSide(color: t.warning, width: 1.5)
+                : highlight
+                    ? BorderSide(color: t.accent.withValues(alpha: 0.55), width: 1.2)
+                    : BorderSide.none,
+          ),
           child: InkWell(
             borderRadius: BorderRadius.circular(Radii.sm + 2),
             onTap: enabled ? onTap : null,
@@ -233,72 +274,219 @@ class _PowerPicker extends StatefulWidget {
 }
 
 class _PowerPickerState extends State<_PowerPicker> {
+  /// Buttons or number pad. Remembered for the rest of the session, so someone who
+  /// prefers typing gets the pad in every box.
+  static bool _useKeypad = false;
+
   late bool _minus = widget.current == null ? true : widget.current! <= 0;
+  String _typed = '';
+
+  bool get _hasNegative => widget.values.any((v) => v < 0);
+  double get _min => widget.values.reduce((a, b) => a < b ? a : b);
+  double get _max => widget.values.reduce((a, b) => a > b ? a : b);
+
+  ({double? value, String? problem}) get _parsed =>
+      Optics.parseTyped(_typed, negative: _hasNegative && _minus, min: _min, max: _max);
+
+  void _pick(double v) {
+    Motion.tick();
+    Navigator.pop(context, Picked(v));
+  }
+
+  void _key(String k) {
+    setState(() {
+      switch (k) {
+        case '⌫':
+          if (_typed.isNotEmpty) _typed = _typed.substring(0, _typed.length - 1);
+        case '±':
+          _minus = !_minus;
+        case '.':
+          if (!_typed.contains('.')) _typed = _typed.isEmpty ? '0.' : '$_typed.';
+        default:
+          if (_typed.replaceAll('.', '').length < 4) _typed += k;
+      }
+    });
+    Motion.tick();
+  }
 
   @override
   Widget build(BuildContext context) {
-    final t = context.tokens;
-    final hasNegative = widget.values.any((v) => v < 0);
-    final shown = hasNegative ? widget.values.where((v) => _minus ? v <= 0 : v >= 0).toList() : [...widget.values];
-    if (hasNegative && _minus) shown.sort((a, b) => b.compareTo(a));
-
     return SizedBox(
-      height: MediaQuery.sizeOf(context).height * 0.62,
+      height: MediaQuery.sizeOf(context).height * (_useKeypad ? 0.7 : 0.62),
       child: Column(
         children: [
           _SheetHeader(title: widget.title, onClear: () => Navigator.pop(context, const Picked<double>(null))),
-          if (hasNegative)
-            Padding(
-              padding: const EdgeInsets.fromLTRB(Space.page, 0, Space.page, Space.md),
-              child: Segmented<bool>(
-                values: const [true, false],
-                selected: _minus,
-                label: (v) => v ? 'Minus  −' : 'Plus  +',
-                onChanged: (v) => setState(() => _minus = v),
-              ),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(Space.page, 0, Space.page, Space.md),
+            child: Segmented<bool>(
+              values: const [false, true],
+              selected: _useKeypad,
+              label: (v) => v ? 'Number pad' : 'Buttons',
+              onChanged: (v) => setState(() => _useKeypad = v),
             ),
-          Expanded(
-            child: AnimatedSwitcher(
-              duration: Motion.medium,
-              child: GridView.builder(
-                key: ValueKey(_minus),
-                padding: const EdgeInsets.fromLTRB(Space.page, 0, Space.page, Space.xl),
-                gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
-                  crossAxisCount: 4,
-                  mainAxisSpacing: Space.sm,
-                  crossAxisSpacing: Space.sm,
-                  childAspectRatio: 1.75,
-                ),
-                itemCount: shown.length,
-                itemBuilder: (_, i) {
-                  final v = shown[i];
-                  final selected = widget.current != null && (widget.current! - v).abs() < 0.001;
-                  return Material(
-                    color: selected ? t.accent : t.surfaceMuted,
+          ),
+          Expanded(child: _useKeypad ? _keypad(context) : _buttons(context)),
+        ],
+      ),
+    );
+  }
+
+  Widget _buttons(BuildContext context) {
+    final t = context.tokens;
+    final shown = _hasNegative ? widget.values.where((v) => _minus ? v <= 0 : v >= 0).toList() : [...widget.values];
+    if (_hasNegative && _minus) shown.sort((a, b) => b.compareTo(a));
+    return Column(
+      children: [
+        if (_hasNegative)
+          Padding(
+            padding: const EdgeInsets.fromLTRB(Space.page, 0, Space.page, Space.md),
+            child: Segmented<bool>(
+              values: const [true, false],
+              selected: _minus,
+              label: (v) => v ? 'Minus  −' : 'Plus  +',
+              onChanged: (v) => setState(() => _minus = v),
+            ),
+          ),
+        Expanded(
+          child: AnimatedSwitcher(
+            duration: Motion.medium,
+            child: GridView.builder(
+              key: ValueKey(_minus),
+              padding: const EdgeInsets.fromLTRB(Space.page, 0, Space.page, Space.xl),
+              gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+                crossAxisCount: 4,
+                mainAxisSpacing: Space.sm,
+                crossAxisSpacing: Space.sm,
+                childAspectRatio: 1.75,
+              ),
+              itemCount: shown.length,
+              itemBuilder: (_, i) {
+                final v = shown[i];
+                final selected = widget.current != null && (widget.current! - v).abs() < 0.001;
+                return Material(
+                  color: selected ? t.accent : t.surfaceMuted,
+                  borderRadius: BorderRadius.circular(Radii.sm + 2),
+                  child: InkWell(
                     borderRadius: BorderRadius.circular(Radii.sm + 2),
-                    child: InkWell(
-                      borderRadius: BorderRadius.circular(Radii.sm + 2),
-                      onTap: () {
-                        Motion.tick();
-                        Navigator.pop(context, Picked(v));
-                      },
-                      child: Center(
-                        child: Text(
-                          Optics.power(v),
-                          style: TextStyle(
-                            fontFeatures: tabular,
-                            fontSize: 15,
-                            fontWeight: FontWeight.w600,
-                            color: selected ? t.onAccent : t.text,
-                          ),
+                    onTap: () => _pick(v),
+                    child: Center(
+                      child: Text(
+                        Optics.power(v),
+                        style: TextStyle(
+                          fontFeatures: tabular,
+                          fontSize: 15,
+                          fontWeight: FontWeight.w600,
+                          color: selected ? t.onAccent : t.text,
                         ),
                       ),
                     ),
-                  );
-                },
+                  ),
+                );
+              },
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _keypad(BuildContext context) {
+    final t = context.tokens;
+    final parsed = _parsed;
+    final sign = _hasNegative ? (_minus ? '−' : '+') : '+';
+    final ok = parsed.value != null && parsed.problem == null;
+    final shown = _typed.isEmpty ? '' : '$sign$_typed';
+
+    Widget key(String label, {VoidCallback? onTap, Color? color, Color? fg, int flex = 1, String? semantics}) => Expanded(
+          flex: flex,
+          child: Padding(
+            padding: const EdgeInsets.all(Space.xs),
+            child: Semantics(
+              button: true,
+              label: semantics ?? label,
+              child: Material(
+                color: color ?? t.surfaceMuted,
+                borderRadius: BorderRadius.circular(Radii.md),
+                child: InkWell(
+                  borderRadius: BorderRadius.circular(Radii.md),
+                  onTap: onTap ?? () => _key(label),
+                  child: Center(
+                    child: label == '⌫'
+                        ? Icon(Icons.backspace_outlined, color: fg ?? t.text)
+                        : Text(label,
+                            style: TextStyle(fontSize: 22, fontWeight: FontWeight.w600, fontFeatures: tabular, color: fg ?? t.text)),
+                  ),
+                ),
               ),
             ),
           ),
+        );
+
+    Widget row(List<Widget> keys) => Expanded(child: Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: keys));
+
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(Space.page - Space.xs, 0, Space.page - Space.xs, Space.lg),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          // What's typed, and how it's read.
+          Container(
+            height: 76,
+            margin: const EdgeInsets.symmetric(horizontal: Space.xs),
+            padding: const EdgeInsets.symmetric(horizontal: Space.lg),
+            decoration: BoxDecoration(
+              color: t.surface,
+              borderRadius: BorderRadius.circular(Radii.md),
+              border: Border.all(color: parsed.problem != null ? t.warning : t.border, width: 1.5),
+            ),
+            child: Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    shown.isEmpty ? 'Type the power, e.g. 125 for 1.25' : shown,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: shown.isEmpty
+                        ? context.text.bodyMedium
+                        : context.text.headlineSmall?.copyWith(fontFeatures: tabular, fontWeight: FontWeight.w600),
+                  ),
+                ),
+                if (parsed.value != null)
+                  Text('= ${Optics.power(parsed.value)}',
+                      style: context.text.titleLarge?.copyWith(
+                          fontFeatures: tabular, color: ok ? t.accent : t.warning, fontWeight: FontWeight.w700)),
+              ],
+            ),
+          ),
+          SizedBox(
+            height: 22,
+            child: parsed.problem == null
+                ? null
+                : Padding(
+                    padding: const EdgeInsets.only(left: Space.sm, top: 4),
+                    child: Text(parsed.problem!, style: context.text.bodySmall?.copyWith(color: t.warning)),
+                  ),
+          ),
+          row([key('1'), key('2'), key('3'), key('⌫', semantics: 'Delete')]),
+          row([
+            key('4'),
+            key('5'),
+            key('6'),
+            _hasNegative
+                ? key(_minus ? '− / +' : '+ / −', onTap: () => _key('±'), semantics: 'Switch plus and minus')
+                : const Expanded(child: SizedBox()),
+          ]),
+          row([key('7'), key('8'), key('9'), key('.', semantics: 'Decimal point')]),
+          row([
+            key('0', flex: 2),
+            key(
+              'Done',
+              flex: 2,
+              color: ok ? t.accent : t.surfaceMuted,
+              fg: ok ? t.onAccent : t.textTertiary,
+              onTap: ok ? () => _pick(parsed.value!) : null,
+            ),
+          ]),
         ],
       ),
     );

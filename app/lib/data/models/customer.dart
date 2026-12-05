@@ -1,4 +1,5 @@
 import '../search.dart';
+import 'parse.dart';
 
 /// A shop customer. One profile holds all of a person's prescriptions and bills.
 class Customer {
@@ -62,29 +63,30 @@ class Customer {
   }
 
   Map<String, dynamic> toMap() => {
-        'name': name,
-        'nameLower': name.toLowerCase(),
-        'mobile': mobile,
-        'altMobile': altMobile,
-        'age': age,
-        'gender': gender,
-        'city': city,
-        'address': address,
-        'notes': notes,
-        'createdAt': createdAt.toIso8601String(),
-        'keywords': keywords,
-      };
+    'name': name,
+    'nameLower': name.toLowerCase(),
+    'mobile': mobile,
+    'altMobile': altMobile,
+    'age': age,
+    'gender': gender,
+    'city': city,
+    'address': address,
+    'notes': notes,
+    'createdAt': createdAt.toIso8601String(),
+    'keywords': keywords,
+  };
 
   factory Customer.fromMap(String id, Map<String, dynamic> m) => Customer(
-        id: id,
-        name: m['name'] as String? ?? '',
-        mobile: m['mobile'] as String? ?? '',
-        altMobile: m['altMobile'] as String? ?? '',
-        age: m['age'] as int?,
-        gender: m['gender'] as String? ?? '',
-        city: m['city'] as String? ?? '',
-        address: m['address'] as String? ?? '',
-        notes: m['notes'] as String? ?? '',
-        createdAt: DateTime.parse(m['createdAt'] as String),
-      );
+    id: id,
+    name: str(m['name']),
+    mobile: str(m['mobile']),
+    altMobile: str(m['altMobile']),
+    age: intOrNull(m['age']),
+    gender: str(m['gender']),
+    city: str(m['city']),
+    address: str(m['address']),
+    notes: str(m['notes']),
+    // Missing for a moment on a brand-new record, and on some very old ones.
+    createdAt: dateOrNull(m['createdAt']) ?? DateTime.fromMillisecondsSinceEpoch(0),
+  );
 }

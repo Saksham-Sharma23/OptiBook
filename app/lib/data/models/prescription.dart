@@ -1,5 +1,6 @@
 import '../search.dart';
 import 'bill.dart' show billKeywords, isTemporaryNumber;
+import 'parse.dart';
 
 /// Power values for one eye. Null means "not entered".
 class EyePower {
@@ -34,11 +35,11 @@ class EyePower {
   factory EyePower.fromMap(Map<String, dynamic>? m) => m == null
       ? const EyePower()
       : EyePower(
-          sph: (m['sph'] as num?)?.toDouble(),
-          cyl: (m['cyl'] as num?)?.toDouble(),
-          axis: m['axis'] as int?,
-          add: (m['add'] as num?)?.toDouble(),
-          va: m['va'] as String? ?? '',
+          sph: numOrNull(m['sph']),
+          cyl: numOrNull(m['cyl']),
+          axis: intOrNull(m['axis']),
+          add: numOrNull(m['add']),
+          va: str(m['va']),
         );
 }
 
@@ -150,42 +151,47 @@ class Prescription {
   }
 
   Map<String, dynamic> toMap() => {
-        'rxNo': rxNo,
-        'customerId': customerId,
-        'customerName': customerName,
-        'customerMobile': customerMobile,
-        'date': date.toIso8601String(),
-        'type': type.name,
-        'source': source.name,
-        'right': right.toMap(),
-        'left': left.toMap(),
-        'ipdDistance': ipdDistance,
-        'ipdNear': ipdNear,
-        'checkedBy': checkedBy,
-        'doctorName': doctorName,
-        'remarks': remarks,
-        'notes': notes,
-        'photoPaths': photoPaths,
-        'keywords': keywords,
-      };
+    'rxNo': rxNo,
+    'customerId': customerId,
+    'customerName': customerName,
+    'customerMobile': customerMobile,
+    'date': date.toIso8601String(),
+    'type': type.name,
+    'source': source.name,
+    'right': right.toMap(),
+    'left': left.toMap(),
+    'ipdDistance': ipdDistance,
+    'ipdNear': ipdNear,
+    'checkedBy': checkedBy,
+    'doctorName': doctorName,
+    'remarks': remarks,
+    'notes': notes,
+    'photoPaths': photoPaths,
+    'keywords': keywords,
+  };
 
-  factory Prescription.fromMap(String id, Map<String, dynamic> m) => Prescription(
-        id: id,
-        rxNo: m['rxNo'] as String? ?? '',
-        customerId: m['customerId'] as String,
-        customerName: m['customerName'] as String? ?? '',
-        customerMobile: m['customerMobile'] as String? ?? '',
-        date: DateTime.parse(m['date'] as String),
-        type: RxType.values.byName(m['type'] as String? ?? 'spectacle'),
-        source: RxSource.values.byName(m['source'] as String? ?? 'inShop'),
-        right: EyePower.fromMap(m['right'] as Map<String, dynamic>?),
-        left: EyePower.fromMap(m['left'] as Map<String, dynamic>?),
-        ipdDistance: (m['ipdDistance'] as num?)?.toDouble(),
-        ipdNear: (m['ipdNear'] as num?)?.toDouble(),
-        checkedBy: m['checkedBy'] as String? ?? '',
-        doctorName: m['doctorName'] as String? ?? '',
-        remarks: m['remarks'] as String? ?? '',
-        notes: m['notes'] as String? ?? '',
-        photoPaths: List<String>.from(m['photoPaths'] as List? ?? const []),
-      );
+  /// Reads a stored prescription. Throws [BadRecord] only if it has no customer or date.
+  factory Prescription.fromMap(String id, Map<String, dynamic> m) {
+    final customerId = str(m['customerId']);
+    if (customerId.isEmpty) throw BadRecord('Prescription $id has no customer');
+    return Prescription(
+      id: id,
+      rxNo: str(m['rxNo']),
+      customerId: customerId,
+      customerName: str(m['customerName']),
+      customerMobile: str(m['customerMobile']),
+      date: requiredDate(m['date'], 'Prescription $id'),
+      type: enumOr(RxType.values, m['type'], RxType.spectacle),
+      source: enumOr(RxSource.values, m['source'], RxSource.inShop),
+      right: EyePower.fromMap(mapOrNull(m['right'])),
+      left: EyePower.fromMap(mapOrNull(m['left'])),
+      ipdDistance: numOrNull(m['ipdDistance']),
+      ipdNear: numOrNull(m['ipdNear']),
+      checkedBy: str(m['checkedBy']),
+      doctorName: str(m['doctorName']),
+      remarks: str(m['remarks']),
+      notes: str(m['notes']),
+      photoPaths: strings(m['photoPaths']),
+    );
+  }
 }

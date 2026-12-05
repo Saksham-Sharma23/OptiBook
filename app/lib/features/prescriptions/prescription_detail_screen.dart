@@ -39,7 +39,8 @@ class PrescriptionDetailScreen extends ConsumerWidget {
     );
     if (!ok) return;
     final trash = ref.read(trashRepositoryProvider);
-    await ref.read(prescriptionRepositoryProvider).delete(rx.id);
+    final prescriptions = ref.read(prescriptionRepositoryProvider);
+    if (!context.mounted || !await runWithProgress(context, 'Moving to Trash…', () => prescriptions.delete(rx.id))) return;
     if (context.mounted) {
       toast(context, 'Moved to Trash', actionLabel: 'Undo', onAction: () => trash.restore(rx.id));
       context.pop();
@@ -63,9 +64,12 @@ class PrescriptionDetailScreen extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final t = context.tokens;
-    final rx = ref.watch(prescriptionProvider(prescriptionId)).value;
+    final value = ref.watch(prescriptionProvider(prescriptionId));
+    final rx = value.value;
     if (rx == null) {
-      return Scaffold(appBar: AppBar(), body: const EmptyState(icon: Icons.search_off, title: 'Prescription not found'));
+      // Loading placeholder, error, or (only once loaded) "not found".
+      return detailPage<Prescription>(
+          value: value, notFound: 'Prescription not found', icon: Icons.search_off, builder: (_) => const SizedBox());
     }
     final history = ref.watch(customerPrescriptionsProvider(rx.customerId)).value ?? const <Prescription>[];
     final older = history.where((r) => r.id != rx.id && r.date.isBefore(rx.date)).toList();
@@ -124,7 +128,7 @@ class PrescriptionDetailScreen extends ConsumerWidget {
                   GroupRow(
                     leading: Avatar(initialsOf(rx.customerName)),
                     title: rx.customerName,
-                    subtitle: '${rx.customerMobile}  ·  ${formatDate(rx.date)}',
+                    subtitle: [if (rx.customerMobile.isNotEmpty) rx.customerMobile, formatDate(rx.date)].join('  ·  '),
                     chevron: true,
                     onTap: () => context.push('/customers/${rx.customerId}'),
                   ),

@@ -162,6 +162,8 @@ class _EmailSheetState extends ConsumerState<_EmailSheet> {
       if (mounted) Navigator.pop(context);
     } on AuthFailure catch (e) {
       if (mounted) toast(context, e.message);
+    } catch (e) {
+      if (mounted) toast(context, friendlyError(e));
     } finally {
       if (mounted) setState(() => _busy = false);
     }

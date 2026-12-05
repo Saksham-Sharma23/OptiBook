@@ -1,5 +1,4 @@
 import 'dart:async';
-import 'dart:developer' as dev;
 import 'dart:io';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -13,6 +12,7 @@ import '../../data/photos/photo_cloud.dart';
 import '../../data/photos/photo_sync.dart';
 import '../../data/providers.dart';
 import '../../widgets/common.dart';
+import '../../core/telemetry.dart';
 
 const _xlsxMime = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
 const _jsonMime = 'application/json';
@@ -42,12 +42,12 @@ Future<void> exportData(BuildContext context, WidgetRef ref) async {
     builder: (ctx) {
       final t = ctx.tokens;
       Widget option(String value, IconData icon, String title, String subtitle) => GroupRow(
-            leading: Icon(icon, color: t.textSecondary),
-            title: title,
-            subtitle: subtitle,
-            chevron: true,
-            onTap: () => Navigator.pop(ctx, value),
-          );
+        leading: Icon(icon, color: t.textSecondary),
+        title: title,
+        subtitle: subtitle,
+        chevron: true,
+        onTap: () => Navigator.pop(ctx, value),
+      );
       return SafeArea(
         child: Padding(
           padding: const EdgeInsets.fromLTRB(Space.page, 0, Space.page, Space.lg),
@@ -57,15 +57,28 @@ Future<void> exportData(BuildContext context, WidgetRef ref) async {
             children: [
               Text('Export data', style: ctx.text.titleLarge),
               const SizedBox(height: Space.xs),
-              Text('All customers, prescriptions, bills, items and payments, in an Excel file.',
-                  style: ctx.text.bodyMedium),
+              Text(
+                'All customers, prescriptions, bills, items and payments, in an Excel file.',
+                style: ctx.text.bodyMedium,
+              ),
               const SizedBox(height: Space.lg),
-              Group(children: [
-                option('share', Icons.ios_share_rounded, 'Share Excel file', 'Send by WhatsApp or email, or save to Files'),
-                if (!demo)
-                  option('drive', Icons.add_to_drive_outlined, 'Save to Google Drive',
-                      'In OptiBook / Exports, with a full backup file'),
-              ]),
+              Group(
+                children: [
+                  option(
+                    'share',
+                    Icons.ios_share_rounded,
+                    'Share Excel file',
+                    'Send by WhatsApp or email, or save to Files',
+                  ),
+                  if (!demo)
+                    option(
+                      'drive',
+                      Icons.add_to_drive_outlined,
+                      'Save to Google Drive',
+                      'In OptiBook / Exports, with a full backup file',
+                    ),
+                ],
+              ),
             ],
           ),
         ),
@@ -76,20 +89,24 @@ Future<void> exportData(BuildContext context, WidgetRef ref) async {
 
   final navigator = Navigator.of(context, rootNavigator: true);
   var busy = true;
-  unawaited(showDialog<void>(
-    context: context,
-    barrierDismissible: false,
-    builder: (ctx) => PopScope(
-      canPop: false,
-      child: AlertDialog(
-        content: Row(children: [
-          const SizedBox(width: 22, height: 22, child: CircularProgressIndicator(strokeWidth: 2)),
-          const SizedBox(width: Space.lg),
-          Expanded(child: Text(choice == 'drive' ? 'Saving to Google Drive…' : 'Preparing the file…')),
-        ]),
+  unawaited(
+    showDialog<void>(
+      context: context,
+      barrierDismissible: false,
+      builder: (ctx) => PopScope(
+        canPop: false,
+        child: AlertDialog(
+          content: Row(
+            children: [
+              const SizedBox(width: 22, height: 22, child: CircularProgressIndicator(strokeWidth: 2)),
+              const SizedBox(width: Space.lg),
+              Expanded(child: Text(choice == 'drive' ? 'Saving to Google Drive…' : 'Preparing the file…')),
+            ],
+          ),
+        ),
       ),
     ),
-  ));
+  );
   void done() {
     if (busy) navigator.pop();
     busy = false;
@@ -103,10 +120,12 @@ Future<void> exportData(BuildContext context, WidgetRef ref) async {
       final file = File('${dir.path}/${export.fileStem}.xlsx');
       await file.writeAsBytes(xlsx, flush: true);
       done();
-      await SharePlus.instance.share(ShareParams(
-        files: [XFile(file.path, mimeType: _xlsxMime)],
-        subject: export.fileStem,
-      ));
+      await SharePlus.instance.share(
+        ShareParams(
+          files: [XFile(file.path, mimeType: _xlsxMime)],
+          subject: export.fileStem,
+        ),
+      );
     } else {
       final cloud = ref.read(photoCloudProvider);
       if (!await cloud.isConnected() && !await cloud.connect()) throw const DriveNotConnected();
@@ -118,17 +137,14 @@ Future<void> exportData(BuildContext context, WidgetRef ref) async {
       }
     }
   } catch (e) {
-    dev.log('Export failed', error: e, name: 'optibook');
+    Telemetry.error(e, null, reason: 'Export failed');
     done();
     if (!context.mounted) return;
-    toast(
-      context,
-      switch (e) {
-        DriveNotConnected() => 'Google Drive wasn’t connected. Try again and allow access.',
-        TimeoutException() || SocketException() => 'Exporting needs an internet connection, so nothing is left out.',
-        _ when '$e'.contains('unavailable') => 'Exporting needs an internet connection, so nothing is left out.',
-        _ => 'Could not export. Please try again.',
-      },
-    );
+    toast(context, switch (e) {
+      DriveNotConnected() => 'Google Drive wasn’t connected. Try again and allow access.',
+      TimeoutException() || SocketException() => 'Exporting needs an internet connection, so nothing is left out.',
+      _ when '$e'.contains('unavailable') => 'Exporting needs an internet connection, so nothing is left out.',
+      _ => 'Could not export. Please try again.',
+    });
   }
 }

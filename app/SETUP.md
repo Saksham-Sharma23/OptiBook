@@ -19,6 +19,8 @@ flutter run -d chrome --web-port 5000                                           
 flutter build web --dart-define=FLAVOR=dev                                            # web
 ```
 
+**APK size.** Scan Rx bundles Google's text-recognition model (about 12 MB per phone type), so one APK for every phone type is about 95 MB. Add `--split-per-abi` to the `build apk` commands and send shops `app-arm64-v8a-…-release.apk` (about 38 MB): every phone from the last several years is arm64. The `-dontwarn` lines for ML Kit in `android/app/proguard-rules.pro` are needed for release builds.
+
 Per-flavor Firebase config, regenerated with FlutterFire CLI if a project changes:
 
 ```sh
@@ -51,7 +53,13 @@ firebase deploy --only firestore --project optibook-4fe9f
 firebase deploy --only firestore --project optibook-prod
 ```
 
+**Bill versions (29 Nov 2026).** Bill edits must now raise `version` by exactly one, and payments are stored as a map keyed by payment id. App versions from before this change don't send `version`, so **their bill edits are refused under the new rules**. Deploy the rules to a project only together with installing the new app on every phone that uses it. Deployed to dev on 29 Nov 2026; **prod is still on the previous rules** until a new release APK goes out.
+
 **Live check** with only the public API key (what an attacker has). It creates a throwaway account, tries 8 attacks, then deletes the account. The last run (28 Nov 2026, dev) refused all 8. The script is kept outside the repo; ask Claude to re-run it after any rules change.
+
+## Crash reports (Crashlytics)
+
+The app sends crash and error reports to Firebase Crashlytics in each flavor's own project (free on Spark). Reports hold the error, stack trace, phone model and the shop/user ids, never customer names, mobile numbers, eye powers or amounts (see `lib/core/telemetry.dart`). Open **Crashlytics** in each project's console once to see them: [dev](https://console.firebase.google.com/project/optibook-4fe9f/crashlytics), [prod](https://console.firebase.google.com/project/optibook-prod/crashlytics). Mention crash reporting in the privacy policy (Phase 4).
 
 ## Console steps only the project owner can do
 

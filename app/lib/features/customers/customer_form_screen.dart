@@ -7,6 +7,7 @@ import '../../core/motion.dart';
 import '../../core/theme.dart';
 import '../../data/models/customer.dart';
 import '../../data/providers.dart';
+import '../../data/repositories/repositories.dart';
 import '../../widgets/common.dart';
 
 /// Create (customerId == null) or edit a customer. Pops with the saved [Customer].
@@ -55,8 +56,15 @@ class _CustomerFormScreenState extends ConsumerState<CustomerFormScreen> {
         _more = c.altMobile.isNotEmpty || c.address.isNotEmpty || c.notes.isNotEmpty;
       }
     }
-    if (mounted) setState(() => _loading = false);
+    if (!mounted) return;
+    setState(() => _loading = false);
+    _initial = _signature();
   }
+
+  /// The form's contents when it opened, to tell whether anything changed since.
+  String? _initial;
+  String _signature() => [_name, _mobile, _alt, _age, _city, _address, _notes].map((c) => c.text.trim()).join('|') + _gender;
+  bool _hasChanges() => _initial != null && _signature() != _initial;
 
   @override
   void dispose() {
@@ -70,8 +78,18 @@ class _CustomerFormScreenState extends ConsumerState<CustomerFormScreen> {
     if (!_form.currentState!.validate()) return;
     final repo = ref.read(customerRepositoryProvider);
     final mobile = _mobile.text.trim();
+    setState(() => _saving = true);
+    try {
+      await _checkAndSave(repo, mobile);
+    } catch (e) {
+      if (mounted) toast(context, 'Couldn’t save the customer. ${friendlyError(e)}');
+    } finally {
+      if (mounted) setState(() => _saving = false);
+    }
+  }
 
-    final clash = await repo.findByMobile(mobile);
+  Future<void> _checkAndSave(CustomerRepository repo, String mobile) async {
+    final clash = mobile.isEmpty ? null : await repo.findByMobile(mobile);
     if (clash != null && clash.id != _existing?.id && mounted) {
       final open = await showDialog<bool>(
         context: context,
@@ -91,7 +109,6 @@ class _CustomerFormScreenState extends ConsumerState<CustomerFormScreen> {
       }
     }
 
-    setState(() => _saving = true);
     final age = int.tryParse(_age.text.trim());
     final draft = (_existing ?? Customer(id: '', name: '', mobile: '', createdAt: DateTime.now())).copyWith(
       name: _name.text.trim(),
@@ -114,7 +131,7 @@ class _CustomerFormScreenState extends ConsumerState<CustomerFormScreen> {
   @override
   Widget build(BuildContext context) {
     final digits = [FilteringTextInputFormatter.digitsOnly];
-    return PageScaffold(
+    final page = PageScaffold(
       title: widget.customerId == null ? 'New customer' : 'Edit customer',
       large: false,
       bottomBar: _loading
@@ -156,8 +173,11 @@ class _CustomerFormScreenState extends ConsumerState<CustomerFormScreen> {
                     autofillHints: const [AutofillHints.telephoneNumberNational],
                     inputFormatters: [...digits, LengthLimitingTextInputFormatter(10)],
                     style: const TextStyle(fontFeatures: tabular),
-                    decoration: const InputDecoration(labelText: 'Mobile number *', prefixText: '+91  '),
-                    validator: (v) => (v == null || v.trim().length != 10) ? 'Mobile number must be 10 digits' : null,
+                    decoration: const InputDecoration(labelText: 'Mobile number', prefixText: '+91  '),
+                    validator: (v) {
+                      final d = (v ?? '').trim();
+                      return d.isEmpty || d.length == 10 ? null : 'A mobile number has 10 digits. Check it, or leave it empty.';
+                    },
                   ),
                   const SizedBox(height: Space.md),
                   Row(
@@ -244,5 +264,6 @@ class _CustomerFormScreenState extends ConsumerState<CustomerFormScreen> {
           ),
       ],
     );
+    return UnsavedChangesGuard(hasChanges: _hasChanges, child: page);
   }
 }

@@ -54,6 +54,9 @@ dependencies:
   http: ^1.6.0
   firebase_app_check: ^0.5.2
   archive: ^4.7.1
+  google_mlkit_text_recognition: ^1.0.3
+  firebase_crashlytics: ^6.1.0
+  package_info_plus: ^10.2.2
 
 dev_dependencies:
   flutter_test:

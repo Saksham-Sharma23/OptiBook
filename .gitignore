@@ -54,3 +54,8 @@ app/.firebase/
 
 # App Check debug tokens (secrets; see app/SETUP.md)
 app/app_check.*.json
+
+# Design review: screenshots of the current app and Figma exports (local only)
+design-review/
+
+INSTALL.md

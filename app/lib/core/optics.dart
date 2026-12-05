@@ -70,4 +70,70 @@ class Optics {
   }
 
   static double _round(double v) => double.parse(v.toStringAsFixed(2));
+
+  /// Reads a power typed on the number pad. Opticians often skip the decimal point:
+  /// "125" means 1.25 and "1000" means 10.00, so a whole number above [max] is read
+  /// as hundredths ("50" → 0.50 for CYL); one within range stays whole ("5" → 5.00).
+  /// Returns the value (null when nothing is typed) or what's wrong with it.
+  static ({double? value, String? problem}) parseTyped(
+    String typed, {
+    required bool negative,
+    required double min,
+    required double max,
+  }) {
+    final t = typed.trim();
+    if (t.isEmpty || t == '.') return (value: null, problem: null);
+    double? v;
+    if (t.contains('.')) {
+      v = double.tryParse(t);
+    } else {
+      final n = int.tryParse(t);
+      if (n != null) v = n <= max.abs() ? n.toDouble() : n / 100;
+    }
+    if (v == null) return (value: null, problem: 'Type a number like 1.25');
+    if (negative && v != 0) v = -v;
+    v = _round(v);
+    if (((v * 4) - (v * 4).round()).abs() > 1e-9) {
+      return (value: v, problem: 'Powers go in steps of 0.25 (e.g. 1.25, 1.50)');
+    }
+    if (v < min - 1e-9 || v > max + 1e-9) {
+      return (value: v, problem: 'Must be between ${power(min)} and ${power(max)}');
+    }
+    return (value: v, problem: null);
+  }
+
+  /// Usual adult IPD (distance), in mm. Outside this a value is probably a typo.
+  static const ipdUsualMin = 50.0;
+  static const ipdUsualMax = 75.0;
+
+  /// True when an eye has cylinder power but no axis: the lens can't be made.
+  static bool missingAxis(EyePower p) => p.cyl != null && p.cyl != 0 && p.axis == null;
+
+  /// A warning about an IPD value, or null if it looks normal. [near] compares with [distance].
+  static String? ipdWarning(double? value, {bool near = false, double? distance}) {
+    if (value == null) return null;
+    final min = near ? ipdUsualMin - 4 : ipdUsualMin;
+    if (value < min || value > ipdUsualMax) return 'Unusual. Most adults are ${min.toInt()}–${ipdUsualMax.toInt()} mm';
+    if (near && distance != null && value >= distance) return 'Near is usually 2–4 mm less than distance';
+    return null;
+  }
+
+  /// Things on a prescription worth a second look before saving. Empty when it looks fine.
+  /// These are warnings, not errors: the person can still save.
+  static List<String> rxWarnings({required EyePower right, required EyePower left, double? ipdDistance, double? ipdNear}) {
+    String n(String eye, EyePower p) => '$eye eye: CYL ${power(p.cyl)} has no AXIS.';
+    final warnings = <String>[
+      if (missingAxis(right)) n('Right', right),
+      if (missingAxis(left)) n('Left', left),
+      if ((right.add == null) != (left.add == null) && (!right.isEmpty && !left.isEmpty))
+        'ADD is entered for the ${right.add != null ? 'right' : 'left'} eye only.',
+    ];
+    final d = ipdWarning(ipdDistance);
+    if (d != null) warnings.add('IPD distance ${_mm(ipdDistance!)} mm: ${d.toLowerCase()}.');
+    final nw = ipdWarning(ipdNear, near: true, distance: ipdDistance);
+    if (nw != null) warnings.add('IPD near ${_mm(ipdNear!)} mm: ${nw.toLowerCase()}.');
+    return warnings;
+  }
+
+  static String _mm(double v) => v % 1 == 0 ? v.toInt().toString() : v.toString();
 }

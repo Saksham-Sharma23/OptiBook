@@ -30,7 +30,7 @@ void main() {
     await tab(tester, 'Customers');
     expect(find.text('Ramesh Kumar'), findsOneWidget);
 
-    await tab(tester, 'Rx');
+    await tab(tester, 'Prescriptions');
     expect(find.textContaining('RX-0005'), findsOneWidget);
 
     await tab(tester, 'Bills');

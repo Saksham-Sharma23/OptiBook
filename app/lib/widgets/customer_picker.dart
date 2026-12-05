@@ -89,7 +89,7 @@ class _CustomerPickerSheetState extends ConsumerState<_CustomerPickerSheet> {
                         return GroupRow(
                           leading: Avatar(c.initials),
                           title: c.name,
-                          subtitle: [c.mobile, if (c.city.isNotEmpty) c.city].join('  ·  '),
+                          subtitle: [if (c.mobile.isNotEmpty) c.mobile, if (c.city.isNotEmpty) c.city].join('  ·  '),
                           onTap: () => Navigator.pop(context, c),
                         );
                       },

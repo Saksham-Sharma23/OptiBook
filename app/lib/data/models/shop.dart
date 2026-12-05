@@ -1,3 +1,5 @@
+import 'parse.dart';
+
 class ShopSettings {
   const ShopSettings({
     this.name = 'My Optical Shop',
@@ -7,10 +9,7 @@ class ShopSettings {
     this.gstin = '',
     this.billPrefix = 'INV',
     this.rxPrefix = 'RX',
-    this.terms = const [
-      'Goods once sold will not be returned or exchanged.',
-      'Delivery within 3-5 working days.',
-    ],
+    this.terms = const ['Goods once sold will not be returned or exchanged.', 'Delivery within 3-5 working days.'],
     this.footer = 'Thank you! Visit again.',
   });
 
@@ -49,26 +48,26 @@ class ShopSettings {
   }
 
   Map<String, dynamic> toMap() => {
-        'name': name,
-        'ownerName': ownerName,
-        'phone': phone,
-        'address': address,
-        'gstin': gstin,
-        'billPrefix': billPrefix,
-        'rxPrefix': rxPrefix,
-        'terms': terms,
-        'footer': footer,
-      };
+    'name': name,
+    'ownerName': ownerName,
+    'phone': phone,
+    'address': address,
+    'gstin': gstin,
+    'billPrefix': billPrefix,
+    'rxPrefix': rxPrefix,
+    'terms': terms,
+    'footer': footer,
+  };
 
   factory ShopSettings.fromMap(Map<String, dynamic> m) => ShopSettings(
-        name: m['name'] as String? ?? 'My Optical Shop',
-        ownerName: m['ownerName'] as String? ?? '',
-        phone: m['phone'] as String? ?? '',
-        address: m['address'] as String? ?? '',
-        gstin: m['gstin'] as String? ?? '',
-        billPrefix: m['billPrefix'] as String? ?? 'INV',
-        rxPrefix: m['rxPrefix'] as String? ?? 'RX',
-        terms: List<String>.from(m['terms'] as List? ?? const []),
-        footer: m['footer'] as String? ?? '',
-      );
+    name: str(m['name'], 'My Optical Shop'),
+    ownerName: str(m['ownerName']),
+    phone: str(m['phone']),
+    address: str(m['address']),
+    gstin: str(m['gstin']),
+    billPrefix: str(m['billPrefix'], 'INV'),
+    rxPrefix: str(m['rxPrefix'], 'RX'),
+    terms: strings(m['terms']),
+    footer: str(m['footer']),
+  );
 }

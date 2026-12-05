@@ -2,23 +2,35 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../core/flavor.dart';
 import '../../core/secure_window.dart';
 import '../../core/theme.dart';
 import '../../data/auth/auth_controller.dart';
-import '../../data/device_data.dart';
 import '../../data/photos/photo_sync.dart';
+import '../../data/prefs.dart';
 import '../../data/providers.dart';
+import '../../data/test_data.dart';
 import '../lock/app_lock.dart';
 import '../../widgets/common.dart';
 import 'export_data.dart';
 
-/// App-wide theme choice (system / light / dark).
+const _kThemeModePref = 'themeMode';
+
+/// App-wide theme choice (Automatic follows the phone's dark mode). Saved on the phone,
+/// so it survives restarts; a device setting, so it also survives sign-out.
 final themeModeProvider = NotifierProvider<ThemeModeNotifier, ThemeMode>(ThemeModeNotifier.new);
 
 class ThemeModeNotifier extends Notifier<ThemeMode> {
   @override
-  ThemeMode build() => ThemeMode.system;
-  void set(ThemeMode m) => state = m;
+  ThemeMode build() {
+    final saved = ref.watch(prefsProvider)?.getString(_kThemeModePref);
+    return ThemeMode.values.firstWhere((m) => m.name == saved, orElse: () => ThemeMode.system);
+  }
+
+  Future<void> set(ThemeMode m) async {
+    state = m;
+    await ref.read(prefsProvider)?.setString(_kThemeModePref, m.name);
+  }
 }
 
 class SettingsScreen extends ConsumerWidget {
@@ -46,25 +58,7 @@ class SettingsScreen extends ConsumerWidget {
           padding: const EdgeInsets.symmetric(horizontal: Space.page),
           sliver: SliverList.list(
             children: [
-              const SectionLabel('Account', top: 0),
-              Group(
-                children: [
-                  account == null
-                      ? GroupRow(
-                          leading: icon(Icons.person_outline_rounded),
-                          title: 'Not signed in',
-                          subtitle: 'Sign in to save your shop’s data',
-                          trailing: Text('Sign in', style: context.text.labelMedium?.copyWith(color: t.accent)),
-                          onTap: () => ref.read(authControllerProvider.notifier).signOut(),
-                        )
-                      : GroupRow(
-                          leading: icon(Icons.account_circle_outlined),
-                          title: account,
-                          subtitle: 'Owner',
-                        ),
-                ],
-              ),
-              const SectionLabel('Shop'),
+              const SectionLabel('Shop', top: 0),
               Group(
                 children: [
                   GroupRow(
@@ -173,40 +167,40 @@ class SettingsScreen extends ConsumerWidget {
                   ),
                 ],
               ),
+              if (!demo && Flavor.current == Flavor.dev) ...[
+                const SectionLabel('Testing (dev app only)'),
+                Group(
+                  children: [
+                    GroupRow(
+                      leading: icon(Icons.science_outlined),
+                      title: 'Fill with test data',
+                      subtitle: 'About 30 customers, 45 prescriptions and 35 bills in every state',
+                      subtitleLines: 2,
+                      onTap: () => _fillTestData(context, ref),
+                    ),
+                    GroupRow(
+                      leading: icon(Icons.cleaning_services_outlined),
+                      title: 'Remove test data',
+                      subtitle: 'Moves the test customers and their records to Trash',
+                      subtitleLines: 2,
+                      onTap: () => _removeTestData(context, ref),
+                    ),
+                  ],
+                ),
+              ],
               const SizedBox(height: Space.md),
               demo
                   ? const Note(
                       icon: Icons.info_outline_rounded,
                       tone: 'warning',
-                      text: 'Demo mode. Sample data kept on this phone only; it resets when the app restarts. '
+                      text:
+                          'Demo mode. Sample data kept on this phone only; it resets when the app restarts. '
                           'Sign in to save your shop’s data to the cloud.',
                     )
                   : const Note(
                       icon: Icons.cloud_done_outlined,
                       text: 'Saved to the cloud and available offline. Changes sync automatically when online.',
                     ),
-              if (account != null) ...[
-                const SectionLabel('Account access'),
-                Group(
-                  children: [
-                    GroupRow(
-                      leading: Icon(Icons.logout_rounded, color: t.danger),
-                      title: 'Sign out',
-                      subtitle: 'Removes this shop’s data from this phone',
-                      onTap: () => _signOut(context, ref),
-                    ),
-                    GroupRow(
-                      leading: Icon(Icons.delete_forever_outlined, color: t.danger),
-                      title: 'Delete shop and account',
-                      subtitle: 'Deletes all of this shop’s data for good',
-                      chevron: true,
-                      onTap: () => context.push('/settings/delete-shop'),
-                    ),
-                  ],
-                ),
-              ],
-              const SizedBox(height: Space.xl),
-              Center(child: Text('OptiBook  ·  version 0.3.0', style: context.text.bodySmall)),
             ],
           ),
         ),
@@ -215,48 +209,28 @@ class SettingsScreen extends ConsumerWidget {
   }
 }
 
-/// Sign-out wipes this phone, so first make sure nothing is lost: changes still
-/// waiting for the internet, or photos not yet in Google Drive.
-Future<void> _signOut(BuildContext context, WidgetRef ref) async {
-  final synced = await ref.read(deviceDataProvider).allSynced();
-  final photos = ref.read(photoSyncProvider).pending;
-  if (!context.mounted) return;
-  final warnings = [
-    if (!synced) 'Some changes haven’t reached the cloud yet.',
-    if (photos > 0) '$photos prescription photo${photos == 1 ? ' hasn’t' : 's haven’t'} been backed up to Google Drive.',
-  ];
-  final ok = await confirm(
-    context,
-    title: warnings.isEmpty ? 'Sign out?' : 'Sign out and lose changes?',
-    message: warnings.isEmpty
-        ? 'This shop’s data is removed from this phone. It stays safe in the cloud, and you can sign in again any time.'
-        : '${warnings.join(' ')} Signing out now deletes them from this phone. Connect to the internet and wait a '
-            'moment to keep them.',
-    action: warnings.isEmpty ? 'Sign out' : 'Sign out anyway',
-  );
-  if (!ok) return;
-  await ref.read(authControllerProvider.notifier).signOut();
-}
-
 /// Google Drive connection and upload status.
 class _DriveRow extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final t = context.tokens;
     final sync = ref.watch(photoSyncProvider);
-    final waiting = sync.pending == 0 ? 'All photos backed up' : '${sync.pending} photo${sync.pending == 1 ? '' : 's'} waiting';
+    final waiting = sync.pending == 0
+        ? 'All photos backed up'
+        : '${sync.pending} photo${sync.pending == 1 ? '' : 's'} waiting';
     final connected = sync.connected == true;
     return GroupRow(
-      leading: Icon(connected ? Icons.cloud_done_outlined : Icons.cloud_outlined, color: connected ? t.success : t.textSecondary),
+      leading: Icon(
+        connected ? Icons.cloud_done_outlined : Icons.cloud_outlined,
+        color: connected ? t.success : t.textSecondary,
+      ),
       title: 'Google Drive',
       subtitle: sync.busy
           ? 'Uploading…'
           : connected
-              ? '$waiting · OptiBook/Prescriptions'
-              : 'Connect to back up prescription photos${sync.pending > 0 ? ' · $waiting' : ''}',
-      trailing: connected
-          ? null
-          : Text('Connect', style: context.text.labelMedium?.copyWith(color: t.accent)),
+          ? '$waiting · OptiBook/Prescriptions'
+          : 'Connect to back up prescription photos${sync.pending > 0 ? ' · $waiting' : ''}',
+      trailing: connected ? null : Text('Connect', style: context.text.labelMedium?.copyWith(color: t.accent)),
       onTap: connected
           ? () => ref.read(photoSyncProvider.notifier).run()
           : () async {
@@ -265,4 +239,48 @@ class _DriveRow extends ConsumerWidget {
             },
     );
   }
+}
+
+Future<void> _fillTestData(BuildContext context, WidgetRef ref) async {
+  final ok = await confirm(
+    context,
+    title: 'Fill with test data?',
+    message:
+        'Adds about 30 customers, 45 prescriptions and 35 bills to this shop, with dates from today back '
+        'to two years ago. Their mobile numbers start with 5, so they can’t reach a real person. '
+        'Needs internet; it takes about a minute.',
+    action: 'Add test data',
+  );
+  if (!ok || !context.mounted) return;
+  TestDataCounts? added;
+  final done = await runWithProgress(context, 'Adding test records… this takes about a minute', () async {
+    added = await fillTestData(
+      customers: ref.read(customerRepositoryProvider),
+      prescriptions: ref.read(prescriptionRepositoryProvider),
+      bills: ref.read(billRepositoryProvider),
+    );
+  });
+  if (done && added != null && context.mounted) {
+    toast(
+      context,
+      'Added ${added!.customers} customers, ${added!.prescriptions} prescriptions and ${added!.bills} bills',
+    );
+  }
+}
+
+Future<void> _removeTestData(BuildContext context, WidgetRef ref) async {
+  final ok = await confirm(
+    context,
+    title: 'Remove test data?',
+    message:
+        'Moves every test customer, with their prescriptions and bills, to the Trash. '
+        'Empty the Trash afterwards to delete them for good. Needs internet.',
+    action: 'Remove',
+  );
+  if (!ok || !context.mounted) return;
+  var removed = 0;
+  final done = await runWithProgress(context, 'Removing test records…', () async {
+    removed = await removeTestData(ref.read(customerRepositoryProvider));
+  });
+  if (done && context.mounted) toast(context, 'Moved $removed test customers and their records to Trash');
 }
