@@ -44,6 +44,16 @@ void main() {
         status: status,
       );
 
+  Prescription draftRx(Customer c) => Prescription(
+        id: '',
+        rxNo: '',
+        customerId: c.id,
+        customerName: c.name,
+        customerMobile: c.mobile,
+        date: DateTime.now(),
+        right: const EyePower(sph: -1.25),
+      );
+
   group('Customers', () {
     test('are stored under the shop with audit fields and Timestamps', () async {
       final c = await addCustomer('Asha Rao', '9000000001');
@@ -86,6 +96,23 @@ void main() {
       expect((await rxs.get(r.id))!.customerName, 'New Name');
     });
 
+    test('a date of birth is saved, and can be removed again', () async {
+      final c = await addCustomer('Anita Rao', '9000000007');
+      await settle();
+      final doc = db.doc('shops/shopA/customers/${c.id}');
+      expect((await doc.get()).data()!.containsKey('dob'), isFalse, reason: 'not written when not given');
+
+      await customers.save(c.copyWith(dob: DateTime(1992, 3, 14)));
+      await settle();
+      expect((await doc.get()).data()!['dob'], '1992-03-14');
+      expect((await customers.get(c.id))!.dob, DateTime(1992, 3, 14));
+
+      await customers.save((await customers.get(c.id))!.copyWith(clearDob: true));
+      await settle();
+      expect((await doc.get()).data()!['dob'], '', reason: 'the save merges, so it must be cleared outright');
+      expect((await customers.get(c.id))!.dob, isNull);
+    });
+
     test('deleting removes their prescriptions and bills too', () async {
       final c = await addCustomer('Gone', '9000000005');
       final keep = await addCustomer('Stays', '9000000006');
@@ -115,11 +142,29 @@ void main() {
           id: '', rxNo: '', customerId: c.id, customerName: c.name, customerMobile: c.mobile, date: DateTime.now()));
       await settle();
 
-      expect(b1.billNo, 'TO-0001');
-      expect(b2.billNo, 'TO-0002');
-      expect(r1.rxNo, 'RX-0001');
+      // Numbered in the order they were saved, once the server has them.
+      expect((await bills.get(b1.id))!.billNo, 'TO-0001');
+      expect((await bills.get(b2.id))!.billNo, 'TO-0002');
+      expect((await rxs.get(r1.id))!.rxNo, 'RX-0001');
       expect((await db.doc('shops/shopA/counters/bill').get())['value'], 2);
       expect((await db.doc('shops/shopA/bills/${b1.id}').get())['numberPending'], isFalse);
+    });
+
+    test('saving never waits for a number: a new record comes back with a temporary one', () async {
+      final c = await addCustomer('Quick', '9000000010');
+      await settle();
+      final b = await bills.save(draftBill(c));
+      final r = await rxs.save(draftRx(c));
+      expect(b.hasTemporaryNumber, isTrue);
+      expect(b.billNo, startsWith('INV-T-'));
+      expect(r.hasTemporaryNumber, isTrue);
+
+      await settle();
+      final stored = (await db.doc('shops/shopA/bills/${b.id}').get()).data()!;
+      expect(stored['billNo'], 'INV-0001');
+      expect(stored['numberPending'], isFalse);
+      expect(stored['keywords'], contains('inv-0001'), reason: 'findable by its permanent number');
+      expect(await bills.finalizePendingNumbers(), 0, reason: 'nothing left for background sync');
     });
 
     test('editing a bill keeps its number', () async {
@@ -129,8 +174,25 @@ void main() {
       await settle();
       final edited = await bills.save(b.copyWith(status: OrderStatus.ready), original: b);
       await settle();
-      expect(edited.billNo, b.billNo);
+      expect(edited.billNo, 'INV-0001', reason: 'the permanent number, though the copy edited had the temporary one');
+      expect((await bills.get(b.id))!.billNo, 'INV-0001');
       expect((await bills.get(b.id))!.status, OrderStatus.ready);
+    });
+
+    test('editing a prescription from a copy with the temporary number keeps the permanent one', () async {
+      final c = await addCustomer('Stale', '9000000011');
+      await settle();
+      final r = await rxs.save(draftRx(c));
+      await settle();
+      expect(r.hasTemporaryNumber, isTrue, reason: 'the copy the form still holds');
+
+      final edited = await rxs.save(r.copyWith(remarks: 'Blue-cut'));
+      await settle();
+      expect(edited.rxNo, 'RX-0001');
+      final stored = (await db.doc('shops/shopA/prescriptions/${r.id}').get()).data()!;
+      expect(stored['rxNo'], 'RX-0001');
+      expect(stored['remarks'], 'Blue-cut');
+      expect(stored['keywords'], contains('rx-0001'));
     });
   });
 
@@ -150,28 +212,41 @@ void main() {
       final newToday = await bills.save(draftBill(c, date: now));
       await settle();
 
-      final due = await bills.watchDue().first;
       final open = await bills.watchOpenOrders().first;
       final today = await bills.watchActivityOn(now).first;
 
-      expect(due.map((b) => b.id).toSet(), {paidToday.id, newToday.id});
+      // Both balances are on orders not yet delivered: paid at pick-up, not owed.
+      expect(await bills.watchDue().first, isEmpty);
       expect(open.map((b) => b.id).toSet(), {paidToday.id, newToday.id});
       expect(today.map((b) => b.id).toSet(), {paidToday.id, newToday.id});
       expect(await bills.watchRecent(limit: 2).first, hasLength(2));
 
-      final stats = computeDashboardStats(todayActivity: today, due: due, open: open, now: now);
+      final totals = await bills.totals();
+      final stats = computeDashboardStats(todayActivity: today, totals: totals, now: now);
       expect(stats.todaySales, 2000); // only the bill created today
       expect(stats.todayBills, 1);
       expect(stats.todayCollection, 500); // payment received today on the older bill
-      expect(stats.pendingDues, 1500 + 2000);
+      expect(stats.pendingDues, 0);
+      expect(stats.dueBills, 0);
       expect(stats.readyOrders, 1);
       expect(stats.inProgressOrders, 1);
+
+      // Handed over with ₹1,500 still to pay: now it's owed.
+      final stored = (await bills.get(paidToday.id))!;
+      await bills.save(stored.copyWith(status: OrderStatus.delivered), original: stored);
+      await settle();
+      expect((await bills.watchDue().first).map((b) => b.id), [paidToday.id]);
+      final after = await bills.totals();
+      expect(after.dueBills, 1);
+      expect(after.pendingDues, 1500);
+      expect(after.readyOrders, 0);
+      expect(after.inProgressOrders, 1);
     });
 
     test('a bill leaves the dues list once fully paid', () async {
       final c = await addCustomer('Pay', '9000000010');
       await settle();
-      final b = await bills.save(draftBill(c));
+      final b = await bills.save(draftBill(c, status: OrderStatus.delivered));
       await settle();
       expect(await bills.watchDue().first, hasLength(1));
 
@@ -205,6 +280,43 @@ void main() {
       expect(s.name, 'Drishti');
       expect(s.billPrefix, 'DO');
       expect((await settings.watch().first).phone, '98765');
+    });
+
+    test('the price list is saved on its own, and shop details never overwrite it', () async {
+      await settings.save(const ShopSettings(name: 'Drishti'));
+      await settle();
+      await settings.savePriceList(const [
+        PriceItem(name: 'Blue-cut lens', category: ItemCategory.lens, price: 1200),
+        PriceItem(name: 'Eye test', category: ItemCategory.service, price: 100),
+      ]);
+      await settle();
+      final raw = (await db.doc('shops/shopA').get()).data()!;
+      expect(raw['priceList'], hasLength(2));
+      expect(raw['updatedBy'], session.uid);
+
+      // Shop details saved later, from a copy without the price list.
+      await settings.save(const ShopSettings(name: 'Drishti Opticals'));
+      await settle();
+      final s = await settings.get();
+      expect(s.name, 'Drishti Opticals');
+      expect(s.priceList.map((i) => (i.name, i.category, i.price)), [
+        ('Blue-cut lens', ItemCategory.lens, 1200.0),
+        ('Eye test', ItemCategory.service, 100.0),
+      ]);
+    });
+
+    test('a price list entry that can’t be read is skipped', () {
+      final s = ShopSettings.fromMap({
+        'name': 'X',
+        'priceList': [
+          {'name': 'Frame', 'price': '900'},
+          {'price': 50}, // no name
+          'not an entry',
+        ],
+      });
+      expect(s.priceList.single.name, 'Frame');
+      expect(s.priceList.single.price, 900);
+      expect(s.priceList.single.category, ItemCategory.frame);
     });
   });
 

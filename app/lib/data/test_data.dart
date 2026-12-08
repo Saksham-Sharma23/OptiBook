@@ -42,6 +42,8 @@ Future<TestDataCounts> fillTestData({
         id: '',
         name: name,
         mobile: mobile,
+        // Some give a date of birth (the age then follows from it), most just an age.
+        dob: i % 4 == 1 ? DateTime(now.year - age - 1, 1 + i % 12, 1 + (i * 3) % 28) : null,
         age: age,
         gender: gender,
         city: i % 11 == 6 ? '' : city,

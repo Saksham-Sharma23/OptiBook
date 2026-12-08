@@ -10,6 +10,7 @@ import '../../core/format.dart';
 import '../../core/motion.dart';
 import '../../core/optics.dart';
 import '../../core/theme.dart';
+import '../../data/models/customer.dart';
 import '../../data/models/prescription.dart';
 import '../../data/photos/photo_sync.dart';
 import '../../data/providers.dart';
@@ -58,23 +59,36 @@ class _PrescriptionFormScreenState extends ConsumerState<PrescriptionFormScreen>
   RxScan? _scan;
   Set<String> _scanned = {};
 
+  /// Set once initState is over (see [_load]).
+  bool _started = false;
+
   @override
   void initState() {
     super.initState();
     _load();
+    _started = true;
   }
 
   String _num(double? v) => v == null ? '' : (v == v.roundToDouble() ? v.toInt().toString() : v.toString());
 
+  /// Fills the form from what the app already has loaded (the prescription and
+  /// customer it was opened from), so it usually opens at once; only what's missing
+  /// is read. The next RX number is looked up afterwards, without holding the form.
   Future<void> _load() async {
     final rxRepo = ref.read(prescriptionRepositoryProvider);
     final customers = ref.read(customerRepositoryProvider);
     if (widget.prescriptionId != null) {
-      final rx = await rxRepo.get(widget.prescriptionId!);
+      final rx = ref.loaded(prescriptionProvider(widget.prescriptionId!)) ?? await rxRepo.get(widget.prescriptionId!);
+      if (!mounted) return;
       if (rx != null) {
         _existing = rx;
-        final c = await customers.get(rx.customerId);
-        if (c != null) _entry.link(c);
+        _entry.linkSoon(
+          id: rx.customerId,
+          name: rx.customerName,
+          mobile: rx.customerMobile,
+          known: ref.loaded<Customer?>(customerProvider(rx.customerId)),
+          load: () => customers.get(rx.customerId),
+        );
         _date = rx.date;
         _type = rx.type;
         _source = rx.source;
@@ -92,13 +106,20 @@ class _PrescriptionFormScreenState extends ConsumerState<PrescriptionFormScreen>
       }
     } else {
       if (widget.customerId != null) {
-        final c = await customers.get(widget.customerId!);
+        final c = ref.loaded(customerProvider(widget.customerId!)) ?? await customers.get(widget.customerId!);
+        if (!mounted) return;
         if (c != null) _entry.link(c);
       }
-      _nextNo = await rxRepo.previewNextNumber();
+      unawaited(rxRepo.previewNextNumber().then((n) {
+        if (mounted && n != null) setState(() => _nextNo = n);
+      }));
     }
     if (!mounted) return;
-    setState(() => _loading = false);
+    if (_started) {
+      setState(() => _loading = false);
+    } else {
+      _loading = false; // still in initState: the first frame shows the form
+    }
     _initial = _signature();
   }
 
@@ -130,37 +151,6 @@ class _PrescriptionFormScreenState extends ConsumerState<PrescriptionFormScreen>
       notes: _notes.text.trim(),
       photoPaths: _photos,
     );
-  }
-
-  /// Shows [warnings]; true if the person chooses to save anyway.
-  Future<bool> _confirmWarnings(List<String> warnings) async {
-    final t = context.tokens;
-    final save = await showDialog<bool>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        icon: Icon(Icons.warning_amber_rounded, color: t.warning),
-        title: const Text('Check these values'),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            for (final w in warnings)
-              Padding(
-                padding: const EdgeInsets.only(bottom: Space.sm),
-                child: Row(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [const Text('•  '), Expanded(child: Text(w))],
-                ),
-              ),
-          ],
-        ),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Go back and fix')),
-          TextButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Save anyway')),
-        ],
-      ),
-    );
-    return save ?? false;
   }
 
   @override
@@ -232,7 +222,7 @@ class _PrescriptionFormScreenState extends ConsumerState<PrescriptionFormScreen>
     }
     final warnings = Optics.rxWarnings(
         right: draft.right, left: draft.left, ipdDistance: draft.ipdDistance, ipdNear: draft.ipdNear);
-    if (warnings.isNotEmpty && !await _confirmWarnings(warnings)) return;
+    if (warnings.isNotEmpty && !await confirmRxWarnings(context, warnings)) return;
     if (!mounted) return;
     final customers = ref.read(customerRepositoryProvider);
     if (!await confirmNewCustomer(context, _entry, customers) || !mounted) return;
@@ -245,7 +235,8 @@ class _PrescriptionFormScreenState extends ConsumerState<PrescriptionFormScreen>
       unawaited(ref.read(photoSyncProvider.notifier).enqueue(saved));
       if (!mounted) return;
       Motion.confirm();
-      toast(context, _existing == null ? '${saved.rxNo} saved' : 'Changes saved');
+      // A new prescription's permanent number arrives a moment later (shown on its page).
+      toast(context, _existing != null ? 'Changes saved' : (saved.hasTemporaryNumber ? 'Prescription saved' : '${saved.rxNo} saved'));
       if (_existing == null) {
         context.pushReplacement('/prescriptions/${saved.id}');
       } else {

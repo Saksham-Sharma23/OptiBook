@@ -37,11 +37,14 @@ class DashboardScreen extends ConsumerWidget {
       // The power calculator, Profile, Settings and About us live in the ☰ menu
       // (drawn over the whole app, see router.dart).
       onMenu: () => shellScaffoldKey.currentState?.openDrawer(),
+      // Dues and order counts are counted by the server, not live: pull down to
+      // count again (e.g. after a change on another phone).
+      onRefresh: () => ref.refresh(billTotalsProvider.future),
       fab: FloatingActionButton.extended(
         heroTag: 'home-fab',
         onPressed: () => context.push('/bills/new'),
         icon: const Icon(Icons.add_rounded),
-        label: const Text('New bill'),
+        label: const Text('New order'),
       ),
       slivers: [
         AsyncSliver(
@@ -74,7 +77,7 @@ class DashboardScreen extends ConsumerWidget {
                             Container(width: 1, height: 32, color: t.border),
                             const SizedBox(width: Space.lg),
                             Expanded(
-                              child: _Figure(label: 'Bills', value: '${s.todayBills}'),
+                              child: _Figure(label: 'Orders', value: '${s.todayBills}'),
                             ),
                           ],
                         ),
@@ -90,7 +93,7 @@ class DashboardScreen extends ConsumerWidget {
                       GroupRow(
                         leading: _Dot(color: t.danger),
                         title: 'Pending dues',
-                        subtitle: '${s.dueBills} bill${s.dueBills == 1 ? '' : 's'} with balance',
+                        subtitle: '${s.dueBills} unpaid bill${s.dueBills == 1 ? '' : 's'}',
                         trailing: Text(
                           money(s.pendingDues),
                           style: context.text.titleMedium?.copyWith(color: t.danger, fontFeatures: tabular),
@@ -107,7 +110,7 @@ class DashboardScreen extends ConsumerWidget {
                           style: context.text.titleMedium?.copyWith(fontFeatures: tabular),
                         ),
                         chevron: true,
-                        onTap: () => context.go('/bills?filter=ready'),
+                        onTap: () => context.go('/orders?filter=ready'),
                       ),
                       GroupRow(
                         leading: _Dot(color: t.info),
@@ -118,7 +121,7 @@ class DashboardScreen extends ConsumerWidget {
                           style: context.text.titleMedium?.copyWith(fontFeatures: tabular),
                         ),
                         chevron: true,
-                        onTap: () => context.go('/bills?filter=inProgress'),
+                        onTap: () => context.go('/orders?filter=inProgress'),
                       ),
                     ],
                   ),
@@ -155,8 +158,8 @@ class DashboardScreen extends ConsumerWidget {
                   ),
                 ),
                 SectionLabel(
-                  'Recent bills',
-                  trailing: TextButton(onPressed: () => context.go('/bills'), child: const Text('See all')),
+                  'Recent orders',
+                  trailing: TextButton(onPressed: () => context.go('/orders?filter=all'), child: const Text('See all')),
                 ),
                 FadeSlideIn(
                   index: 3,
@@ -164,8 +167,8 @@ class DashboardScreen extends ConsumerWidget {
                       ? const Panel(
                           child: EmptyState(
                             icon: Icons.receipt_long_outlined,
-                            title: 'No bills yet',
-                            message: 'Bills you create will appear here.',
+                            title: 'No orders yet',
+                            message: 'Orders you take will appear here.',
                           ),
                         )
                       : Group(children: [for (final b in recent) BillRow(bill: b)]),

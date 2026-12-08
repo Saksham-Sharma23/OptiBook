@@ -6,6 +6,7 @@ import '../../core/theme.dart';
 import '../../data/auth/auth_controller.dart';
 import '../../data/auth/auth_service.dart';
 import '../../data/providers.dart';
+import '../../widgets/rx_mark.dart';
 
 /// The signed-in person, or null in demo mode.
 AuthUser? signedInUser(WidgetRef ref) {
@@ -40,7 +41,7 @@ class AccountAvatar extends ConsumerWidget {
   }
 }
 
-/// The side menu opened from Home's ☰ button.
+/// The side menu opened from each tab's ☰ button.
 class AppMenu extends ConsumerWidget {
   const AppMenu({super.key});
 
@@ -55,8 +56,11 @@ class AppMenu extends ConsumerWidget {
       context.push(path);
     }
 
-    Widget item(IconData icon, String label, String path) => ListTile(
-      leading: Icon(icon, color: t.textSecondary),
+    Widget item(Object icon, String label, String path) => ListTile(
+      leading: IconTheme.merge(
+        data: IconThemeData(color: t.textSecondary),
+        child: icon is IconData ? Icon(icon) : icon as Widget,
+      ),
       title: Text(label, style: context.text.titleSmall),
       contentPadding: const EdgeInsets.symmetric(horizontal: Space.xl),
       minTileHeight: 52,
@@ -94,6 +98,8 @@ class AppMenu extends ConsumerWidget {
             ),
             Divider(color: t.border, height: 1),
             const SizedBox(height: Space.sm),
+            item(const RxMark(), 'Prescriptions', '/prescriptions'),
+            item(Icons.sell_outlined, 'Price list', '/price-list'),
             item(Icons.calculate_outlined, 'Power calculator', '/calculator'),
             item(Icons.person_outline_rounded, 'Profile', '/profile'),
             item(Icons.settings_outlined, 'Settings', '/settings'),

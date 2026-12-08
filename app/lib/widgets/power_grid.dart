@@ -623,3 +623,35 @@ class PowerTable extends StatelessWidget {
     );
   }
 }
+
+/// Shows unusual values in an entered power (see [Optics.rxWarnings]); true if
+/// the person chooses to save anyway.
+Future<bool> confirmRxWarnings(BuildContext context, List<String> warnings) async {
+  final t = context.tokens;
+  final save = await showDialog<bool>(
+    context: context,
+    builder: (ctx) => AlertDialog(
+      icon: Icon(Icons.warning_amber_rounded, color: t.warning),
+      title: const Text('Check these values'),
+      content: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          for (final w in warnings)
+            Padding(
+              padding: const EdgeInsets.only(bottom: Space.sm),
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [const Text('•  '), Expanded(child: Text(w))],
+              ),
+            ),
+        ],
+      ),
+      actions: [
+        TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Go back and fix')),
+        TextButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Save anyway')),
+      ],
+    ),
+  );
+  return save ?? false;
+}

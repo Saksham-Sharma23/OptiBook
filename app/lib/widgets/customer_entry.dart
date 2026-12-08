@@ -11,14 +11,16 @@ import '../data/providers.dart';
 import '../data/repositories/repositories.dart';
 import 'common.dart';
 import 'customer_picker.dart';
+import 'person_fields.dart';
 
 /// The customer part of the new-bill and new-prescription forms. A new customer's
-/// name, phone, city and age are typed right here (no separate customer screen).
+/// details (name, phone, date of birth or age, sex, address and city) are typed
+/// right here, as on the shop's order slip (no separate customer screen).
 /// A saved customer is linked instead: suggested while the name or the phone
 /// number is typed, or found with "Search saved customers". Only the name is required.
 class CustomerEntryController extends ChangeNotifier {
   CustomerEntryController() {
-    for (final c in [name, mobile, city, age]) {
+    for (final c in _fields) {
       c.addListener(notifyListeners);
     }
   }
@@ -27,6 +29,18 @@ class CustomerEntryController extends ChangeNotifier {
   final mobile = TextEditingController();
   final city = TextEditingController();
   final age = TextEditingController();
+  final dob = TextEditingController();
+  final address = TextEditingController();
+
+  List<TextEditingController> get _fields => [name, mobile, dob, age, address, city];
+
+  /// 'M', 'F', 'O', or '' when not given.
+  String get gender => _gender;
+  String _gender = '';
+  set gender(String v) {
+    _gender = v;
+    notifyListeners();
+  }
 
   Customer? _linked;
 
@@ -38,10 +52,31 @@ class CustomerEntryController extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// Links customer [id] without waiting: [known] if the app has the record loaded,
+  /// otherwise a stand-in with the [name] and [mobile] the order or prescription
+  /// already carries, replaced by the full record once [load] brings it.
+  void linkSoon({
+    required String id,
+    required String name,
+    required String mobile,
+    Customer? known,
+    required Future<Customer?> Function() load,
+  }) {
+    if (known != null) return link(known);
+    link(Customer(id: id, name: name, mobile: mobile, createdAt: DateTime.fromMillisecondsSinceEpoch(0)));
+    load().then((c) {
+      // Only if the form still shows this customer (not changed meanwhile).
+      if (!_disposed && c != null && _linked?.id == c.id) link(c);
+    }, onError: (Object _) {});
+  }
+
+  bool _disposed = false;
+
   /// Back to typing a new customer, with empty fields.
   void unlink() {
     _linked = null;
-    for (final c in [name, mobile, city, age]) {
+    _gender = '';
+    for (final c in _fields) {
       c.clear();
     }
     notifyListeners();
@@ -55,25 +90,32 @@ class CustomerEntryController extends ChangeNotifier {
     if (name.text.trim().length < 2) return 'Enter the customer’s name';
     final digits = mobileDigits;
     if (digits.isNotEmpty && digits.length != 10) return 'A mobile number has 10 digits. Check it, or leave it empty.';
+    if (dobProblem(dob.text) != null) return 'Check the date of birth. Type it as DD/MM/YYYY, or leave it empty.';
     final a = int.tryParse(age.text.trim());
     if (a != null && a > 120) return 'Check the customer’s age';
     return null;
   }
 
   /// The customer as currently shown: the linked one, or a not-yet-saved new one (id '').
-  Customer get current =>
-      _linked ??
-      Customer(
-        id: '',
-        name: name.text.trim(),
-        mobile: mobileDigits,
-        city: city.text.trim(),
-        age: int.tryParse(age.text.trim()),
-        createdAt: DateTime.now(),
-      );
+  Customer get current {
+    final linked = _linked;
+    if (linked != null) return linked;
+    final born = parseDob(dob.text);
+    return Customer(
+      id: '',
+      name: name.text.trim(),
+      mobile: mobileDigits,
+      dob: born,
+      age: born != null ? ageOn(born, DateTime.now()) : int.tryParse(age.text.trim()),
+      gender: _gender,
+      address: address.text.trim(),
+      city: city.text.trim(),
+      createdAt: DateTime.now(),
+    );
+  }
 
   /// For "unsaved changes" checks.
-  String get signature => _linked?.id ?? [name, mobile, city, age].map((c) => c.text.trim()).join('|');
+  String get signature => _linked?.id ?? [..._fields.map((c) => c.text.trim()), _gender].join('|');
 
   /// Saves a new customer (or returns the linked one). Call when the form is saved.
   Future<Customer> saveIfNew(CustomerRepository repo) async {
@@ -86,7 +128,8 @@ class CustomerEntryController extends ChangeNotifier {
 
   @override
   void dispose() {
-    for (final c in [name, mobile, city, age]) {
+    _disposed = true;
+    for (final c in _fields) {
       c.dispose();
     }
     super.dispose();
@@ -113,6 +156,7 @@ class _CustomerEntryState extends ConsumerState<CustomerEntry> {
 
   /// True while [_lookup] is the phone number (suggestions sit under the phone field).
   bool _byPhone = false;
+
 
   CustomerEntryController get _c => widget.controller;
 
@@ -196,6 +240,8 @@ class _CustomerEntryState extends ConsumerState<CustomerEntry> {
     if (linked != null) {
       final meta = [
         if (linked.mobile.isNotEmpty) linked.mobile,
+        if (linked.ageNow != null) '${linked.ageNow} yrs',
+        if (linked.gender.isNotEmpty) linked.genderLabel,
         if (linked.city.isNotEmpty) linked.city,
       ].join('  ·  ');
       return Group(
@@ -212,7 +258,7 @@ class _CustomerEntryState extends ConsumerState<CustomerEntry> {
     }
 
     final digits = [FilteringTextInputFormatter.digitsOnly];
-    final matches = _lookup.isEmpty ? const <Customer>[] : _matches(ref.watch(customerSearchProvider(_lookup)));
+    final matches = _lookup.isEmpty ? const <Customer>[] : _matches(ref.watch(customerSuggestionsProvider(_lookup)));
     final exact = _c.mobileDigits.length == 10 && matches.any((m) => m.mobile == _c.mobileDigits);
     final suggestions = matches.isEmpty
         ? const <Widget>[]
@@ -255,30 +301,8 @@ class _CustomerEntryState extends ConsumerState<CustomerEntry> {
                 ),
               ),
               if (_byPhone) ...suggestions,
-              const SizedBox(height: Space.md),
-              Row(
-                children: [
-                  Expanded(
-                    child: TextField(
-                      controller: _c.city,
-                      textCapitalization: TextCapitalization.words,
-                      textInputAction: TextInputAction.next,
-                      inputFormatters: [LengthLimitingTextInputFormatter(60)],
-                      decoration: const InputDecoration(labelText: 'City', prefixIcon: Icon(Icons.location_on_outlined)),
-                    ),
-                  ),
-                  const SizedBox(width: Space.md),
-                  SizedBox(
-                    width: 110,
-                    child: TextField(
-                      controller: _c.age,
-                      keyboardType: TextInputType.number,
-                      inputFormatters: [...digits, LengthLimitingTextInputFormatter(3)],
-                      decoration: const InputDecoration(labelText: 'Age'),
-                    ),
-                  ),
-                ],
-              ),
+              // All shown, none required: only the name is needed to save.
+              ..._details(),
               Align(
                 alignment: Alignment.centerLeft,
                 child: TextButton.icon(
@@ -293,6 +317,39 @@ class _CustomerEntryState extends ConsumerState<CustomerEntry> {
         ...footer,
       ],
     );
+  }
+
+  /// Date of birth and age, sex, address and city: all optional.
+  List<Widget> _details() {
+    return [
+      const SizedBox(height: Space.md),
+      DobAgeFields(dob: _c.dob, age: _c.age, icons: true),
+      const SizedBox(height: Space.md),
+      SexField(value: _c.gender, onChanged: (v) => _c.gender = v),
+      const SizedBox(height: Space.md),
+      TextField(
+        controller: _c.address,
+        minLines: 1,
+        maxLines: 3,
+        keyboardType: TextInputType.streetAddress,
+        textCapitalization: TextCapitalization.words,
+        inputFormatters: [LengthLimitingTextInputFormatter(500)],
+        decoration: const InputDecoration(
+          labelText: 'Address',
+          hintText: 'House, street, area',
+          prefixIcon: Icon(Icons.home_outlined),
+        ),
+      ),
+      const SizedBox(height: Space.md),
+      TextField(
+        controller: _c.city,
+        textCapitalization: TextCapitalization.words,
+        textInputAction: TextInputAction.done,
+        inputFormatters: [LengthLimitingTextInputFormatter(60)],
+        decoration: const InputDecoration(labelText: 'City', prefixIcon: Icon(Icons.location_on_outlined)),
+      ),
+      const SizedBox(height: Space.xs),
+    ];
   }
 
   /// Saved customers matching what's typed: by phone prefix, or by name.

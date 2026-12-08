@@ -11,6 +11,7 @@ import '../features/auth/login_screen.dart';
 import '../features/auth/shop_setup_screen.dart';
 import '../features/auth/splash_screen.dart';
 import '../features/auth/verify_email_screen.dart';
+import '../widgets/nav_surface.dart';
 import 'motion.dart';
 import 'theme.dart';
 
@@ -22,9 +23,11 @@ import '../features/customers/customer_detail_screen.dart';
 import '../features/customers/customer_form_screen.dart';
 import '../features/customers/customers_screen.dart';
 import '../features/dashboard/dashboard_screen.dart';
+import '../features/orders/orders_screen.dart';
 import '../features/prescriptions/prescription_detail_screen.dart';
 import '../features/prescriptions/prescription_form_screen.dart';
 import '../features/prescriptions/prescriptions_screen.dart';
+import '../features/pricelist/price_list_screen.dart';
 import '../features/settings/delete_shop_screen.dart';
 import '../features/settings/settings_screen.dart';
 import '../features/settings/shop_profile_screen.dart';
@@ -72,7 +75,12 @@ final routerProvider = Provider<GoRouter>((ref) {
         branches: [
           _branch('/', (_) => const DashboardScreen()),
           _branch('/customers', (_) => const CustomersScreen()),
-          _branch('/prescriptions', (_) => const PrescriptionsScreen()),
+          _branch('/orders', (state) {
+            final f = state.uri.queryParameters['filter'];
+            return OrdersScreen(
+              initialFilter: OrderFilter.values.firstWhere((x) => x.name == f, orElse: () => OrderFilter.active),
+            );
+          }),
           _branch('/bills', (state) {
             final f = state.uri.queryParameters['filter'];
             return BillsScreen(
@@ -85,11 +93,14 @@ final routerProvider = Provider<GoRouter>((ref) {
       _page('/customers/new', (_) => const CustomerFormScreen()),
       _page('/customers/:id', (s) => CustomerDetailScreen(customerId: s.pathParameters['id']!)),
       _page('/customers/:id/edit', (s) => CustomerFormScreen(customerId: s.pathParameters['id']!)),
-      // Prescriptions
+      // Prescriptions: the eye power records. Opened from the ☰ menu, a customer's
+      // profile or an order; new orders are made on the Orders tab.
+      _page('/prescriptions', (_) => const PrescriptionsScreen()),
       _page('/prescriptions/new', (s) => PrescriptionFormScreen(customerId: s.uri.queryParameters['customerId'])),
       _page('/prescriptions/:id', (s) => PrescriptionDetailScreen(prescriptionId: s.pathParameters['id']!)),
       _page('/prescriptions/:id/edit', (s) => PrescriptionFormScreen(prescriptionId: s.pathParameters['id']!)),
-      // Bills
+      // Orders. Stored as bills (one record goes from order to bill), so they
+      // keep the /bills paths.
       _page(
         '/bills/new',
         (s) => BillFormScreen(
@@ -101,6 +112,7 @@ final routerProvider = Provider<GoRouter>((ref) {
       _page('/bills/:id/edit', (s) => BillFormScreen(billId: s.pathParameters['id']!)),
       // Tools
       _page('/calculator', (_) => const CalculatorScreen()),
+      _page('/price-list', (_) => const PriceListScreen()),
       _page('/settings', (_) => const SettingsScreen()),
       _page('/profile', (_) => const ProfileScreen()),
       _page('/about', (_) => const AboutScreen()),
@@ -123,38 +135,9 @@ StatefulShellBranch _branch(String path, Widget Function(GoRouterState) screen) 
 GoRoute _page(String path, Widget Function(GoRouterState) screen) =>
     GoRoute(path: path, parentNavigatorKey: _rootKey, builder: (_, state) => screen(state));
 
-/// The scaffold around the tabs. Home's ☰ button opens its side menu, so the menu
+/// The scaffold around the tabs. Each tab's ☰ button opens its side menu, so the menu
 /// covers the bottom bar too.
 final shellScaffoldKey = GlobalKey<ScaffoldState>();
-
-/// The prescriptions tab's icon: the letters "Rx", sized and coloured like the
-/// other tab icons (it takes their colour from the bar's icon theme).
-class _RxMark extends StatelessWidget {
-  const _RxMark({this.selected = false});
-  final bool selected;
-
-  @override
-  Widget build(BuildContext context) {
-    final icon = IconTheme.of(context);
-    final size = icon.size ?? 24;
-    return SizedBox.square(
-      dimension: size,
-      child: Center(
-        child: Text(
-          'Rx',
-          textScaler: TextScaler.noScaling, // An icon, so it keeps its size like the others.
-          style: TextStyle(
-            color: icon.color,
-            fontSize: size * 0.8,
-            height: 1,
-            fontWeight: selected ? FontWeight.w800 : FontWeight.w600,
-            letterSpacing: -0.5,
-          ),
-        ),
-      ),
-    );
-  }
-}
 
 class _Shell extends StatelessWidget {
   const _Shell({required this.shell});
@@ -167,7 +150,7 @@ class _Shell extends StatelessWidget {
     return Scaffold(
       key: shellScaffoldKey,
       drawer: const AppMenu(),
-      // Opened only from Home's ☰ button: an edge swipe would fight with the back gesture.
+      // Opened only from each tab's ☰ button: an edge swipe would fight with the back gesture.
       drawerEnableOpenDragGesture: false,
       // The app's name, fixed above every tab; each tab's own title sits below it.
       // A solid brand band in the accent colour, running up behind the status bar.
@@ -201,52 +184,43 @@ class _Shell extends StatelessWidget {
         ),
       ),
       body: shell,
-      // A floating pill: inset from the edges, above the gesture bar, on the page colour.
+      // Pages scroll on under the bar, so a blurred bar has something to
+      // show through it. Scaffold adds the bar's height to the pages' bottom
+      // padding, which keeps their last rows and buttons clear of it.
+      extendBody: true,
+      // A floating pill: inset from the edges, above the gesture bar. Solid or
+      // blurred, as chosen in Settings.
       bottomNavigationBar: SafeArea(
         minimum: const EdgeInsets.fromLTRB(Space.lg, 0, Space.lg, Space.md),
-        child: DecoratedBox(
-          decoration: ShapeDecoration(
-            color: t.surface,
-            shape: StadiumBorder(side: BorderSide(color: t.border)),
-            shadows: [
-              BoxShadow(
-                color: Colors.black.withValues(alpha: dark ? 0.4 : 0.08),
-                blurRadius: 18,
-                offset: const Offset(0, 6),
+        child: NavBarSurface(
+          child: NavigationBar(
+            selectedIndex: shell.currentIndex,
+            onDestinationSelected: (i) {
+              if (i != shell.currentIndex) Motion.tick();
+              shell.goBranch(i, initialLocation: i == shell.currentIndex);
+            },
+            destinations: const [
+              NavigationDestination(
+                icon: Icon(Icons.space_dashboard_outlined),
+                selectedIcon: Icon(Icons.space_dashboard_rounded),
+                label: 'Home',
+              ),
+              NavigationDestination(
+                icon: Icon(Icons.people_outline_rounded),
+                selectedIcon: Icon(Icons.people_rounded),
+                label: 'Customers',
+              ),
+              NavigationDestination(
+                icon: Icon(Icons.assignment_outlined),
+                selectedIcon: Icon(Icons.assignment_rounded),
+                label: 'Orders',
+              ),
+              NavigationDestination(
+                icon: Icon(Icons.receipt_long_outlined),
+                selectedIcon: Icon(Icons.receipt_long_rounded),
+                label: 'Bills',
               ),
             ],
-          ),
-          child: ClipPath(
-            clipper: const ShapeBorderClipper(shape: StadiumBorder()),
-            child: NavigationBar(
-              selectedIndex: shell.currentIndex,
-              onDestinationSelected: (i) {
-                if (i != shell.currentIndex) Motion.tick();
-                shell.goBranch(i, initialLocation: i == shell.currentIndex);
-              },
-              destinations: const [
-                NavigationDestination(
-                  icon: Icon(Icons.space_dashboard_outlined),
-                  selectedIcon: Icon(Icons.space_dashboard_rounded),
-                  label: 'Home',
-                ),
-                NavigationDestination(
-                  icon: Icon(Icons.people_outline_rounded),
-                  selectedIcon: Icon(Icons.people_rounded),
-                  label: 'Customers',
-                ),
-                NavigationDestination(
-                  icon: _RxMark(),
-                  selectedIcon: _RxMark(selected: true),
-                  label: 'Prescriptions',
-                ),
-                NavigationDestination(
-                  icon: Icon(Icons.receipt_long_outlined),
-                  selectedIcon: Icon(Icons.receipt_long_rounded),
-                  label: 'Bills',
-                ),
-              ],
-            ),
           ),
         ),
       ),

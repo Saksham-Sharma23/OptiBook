@@ -22,16 +22,16 @@ Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   // dev → optibook-4fe9f, prod → optibook-prod (chosen by --flavor; see core/flavor.dart).
   await Firebase.initializeApp(options: Flavor.current.firebaseOptions);
-  // Crash reports from here on, including anything that goes wrong during start-up.
-  await Telemetry.start();
-  await _activateAppCheck();
   // Keep a full offline copy on the device: the app works without internet and
   // syncs when back online. It is wiped on sign-out (see DeviceData.wipe).
+  // Set before anything touches Firestore.
   FirebaseFirestore.instance.settings = const Settings(
     persistenceEnabled: true,
     cacheSizeBytes: Settings.CACHE_SIZE_UNLIMITED,
   );
-  final prefs = await SharedPreferences.getInstance();
+  // Independent start-up steps run side by side instead of one after another:
+  // crash reports, App Check and the phone's preferences.
+  final (_, _, prefs) = await (Telemetry.start(), _activateAppCheck(), SharedPreferences.getInstance()).wait;
   runApp(ProviderScope(
     overrides: [prefsProvider.overrideWithValue(prefs)],
     child: const OptiBookApp(),

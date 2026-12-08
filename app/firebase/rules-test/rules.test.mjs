@@ -6,8 +6,8 @@ import { readFileSync } from 'node:fs';
 import { after, before, beforeEach, describe, test } from 'node:test';
 import { assertFails, assertSucceeds, initializeTestEnvironment } from '@firebase/rules-unit-testing';
 import {
-  arrayUnion, collection, deleteDoc, deleteField, doc, getDoc, getDocs, runTransaction, serverTimestamp, setDoc,
-  Timestamp, updateDoc, writeBatch,
+  arrayUnion, collection, count, deleteDoc, deleteField, doc, getAggregateFromServer, getCountFromServer, getDoc,
+  getDocs, query, runTransaction, serverTimestamp, setDoc, sum, Timestamp, updateDoc, where, writeBatch,
 } from 'firebase/firestore';
 
 let env;
@@ -130,6 +130,14 @@ describe('shop isolation', () => {
     await assertFails(setDoc(doc(as('mallory'), 'users/mallory'), { shopId: 'A', role: 'owner' }));
   });
 
+  test('Home’s totals: members can count their own shop’s bills, nobody else can', async () => {
+    const owed = (db) => query(collection(db, 'shops/A/bills'), where('hasDue', '==', true), where('status', '==', 'delivered'));
+    await assertSucceeds(getAggregateFromServer(owed(as('alice')), { n: count(), due: sum('balance') }));
+    await assertSucceeds(getCountFromServer(query(collection(as('sam'), 'shops/A/bills'), where('status', '==', 'ready'))));
+    await assertFails(getAggregateFromServer(owed(as('bob')), { n: count(), due: sum('balance') }));
+    await assertFails(getCountFromServer(collection(anon(), 'shops/A/bills')));
+  });
+
   test('unknown collections are denied', async () => {
     await assertFails(setDoc(doc(as('alice'), 'shops/A/anything/z'), { a: 1 }));
     await assertFails(setDoc(doc(as('alice'), 'other/z'), { a: 1 }));
@@ -182,6 +190,17 @@ describe('owner', () => {
     await assertFails(updateDoc(doc(alice, 'shops/A'), { name: 'No stamps' }));
   });
 
+  test('can save the price list, up to 200 entries', async () => {
+    const alice = as('alice');
+    const s = { updatedAt: serverTimestamp(), updatedBy: 'alice' };
+    const item = { name: 'Blue-cut lens', category: 'lens', price: 1200 };
+    await assertSucceeds(updateDoc(doc(alice, 'shops/A'), { ...s, priceList: [item] }));
+    await assertSucceeds(updateDoc(doc(alice, 'shops/A'), { ...s, priceList: Array(200).fill(item) }));
+    await assertFails(updateDoc(doc(alice, 'shops/A'), { ...s, priceList: Array(201).fill(item) }));
+    await assertFails(updateDoc(doc(alice, 'shops/A'), { ...s, priceList: 'not a list' }));
+    await assertFails(updateDoc(doc(alice, 'shops/A'), { priceList: [item] })); // no audit stamps
+  });
+
   test('can add staff but cannot deactivate themselves', async () => {
     const alice = as('alice');
     await assertSucceeds(setDoc(doc(alice, 'shops/A/members/neha'), { role: 'staff', active: true }));
@@ -203,6 +222,7 @@ describe('staff', () => {
     await assertFails(deleteDoc(doc(sam, 'shops/A/bills/b1')));
     await assertFails(deleteDoc(doc(sam, 'shops/A/customers/c1')));
     await assertFails(updateDoc(doc(sam, 'shops/A'), { name: 'Hijacked', updatedAt: serverTimestamp(), updatedBy: 'sam' }));
+    await assertFails(updateDoc(doc(sam, 'shops/A'), { priceList: [], updatedAt: serverTimestamp(), updatedBy: 'sam' }));
     await assertFails(updateDoc(doc(sam, 'shops/A/members/sam'), { role: 'owner' }));
     await assertFails(updateDoc(doc(sam, 'users/sam'), { role: 'owner' }));
   });
@@ -243,6 +263,10 @@ describe('document validation', () => {
     await assertFails(setDoc(doc(sam(), 'shops/A/bills/b4'), bill('sam', { date: '2026-11-27' })));
     await assertFails(setDoc(doc(sam(), 'shops/A/customers/c4'), customer('sam', { age: 'forty' })));
     await assertFails(setDoc(doc(sam(), 'shops/A/customers/c4'), customer('sam', { gender: 'X' })));
+    await assertSucceeds(setDoc(doc(sam(), 'shops/A/customers/d1'), customer('sam', { dob: '1992-03-14' })));
+    await assertSucceeds(setDoc(doc(sam(), 'shops/A/customers/d2'), customer('sam', { dob: '' })));
+    await assertFails(setDoc(doc(sam(), 'shops/A/customers/c4'), customer('sam', { dob: '14/03/1992' })));
+    await assertFails(setDoc(doc(sam(), 'shops/A/customers/c4'), customer('sam', { dob: now })));
     await assertFails(setDoc(doc(sam(), 'shops/A/prescriptions/r4'), rx('sam', { right: { ...eye, sph: 99 } })));
     await assertFails(setDoc(doc(sam(), 'shops/A/prescriptions/r4'), rx('sam', { left: { ...eye, prism: 2 } })));
   });

@@ -32,6 +32,9 @@ class _Collection<T> {
     _changes.add(null);
   }
 
+  /// Emits after every change.
+  Stream<void> get changes => _changes.stream;
+
   /// Emits the current query result on listen, then after every change.
   Stream<List<T>> watch(List<T> Function(List<T>) query) => _watchChanges(_changes.stream, () => query(values));
 }
@@ -242,10 +245,33 @@ class MemoryBillRepository implements BillRepository {
       db.bills.watch((l) => _search(_newestFirst(l), query, (b) => b.keywords).take(limit).toList());
 
   @override
-  Stream<List<Bill>> watchDue() => db.bills.watch((l) => _newestFirst(l.where((b) => b.hasDue)));
+  Stream<List<Bill>> watchDue({int limit = kPageSize}) =>
+      db.bills.watch((l) => _newestFirst(l.where((b) => b.isDue)).take(limit).toList());
 
   @override
-  Stream<List<Bill>> watchOpenOrders() => db.bills.watch((l) => _newestFirst(l.where((b) => b.isOpenOrder)));
+  Stream<List<Bill>> watchDueFor(List<String> customerIds) {
+    final ids = customerIds.toSet();
+    return db.bills.watch((l) => _newestFirst(l.where((b) => b.hasDue && ids.contains(b.customerId))));
+  }
+
+  @override
+  Stream<List<Bill>> watchOpenOrders() =>
+      db.bills.watch((l) => _newestFirst(l.where((b) => b.isOpenOrder)).take(kMaxOpenOrders).toList());
+
+  @override
+  Future<BillTotals> totals() async {
+    final all = db.bills.values;
+    final owed = all.where((b) => b.isDue).toList();
+    return BillTotals(
+      dueBills: owed.length,
+      pendingDues: owed.fold(0.0, (s, b) => s + b.balance),
+      readyOrders: all.where((b) => b.status == OrderStatus.ready).length,
+      inProgressOrders: all.where((b) => b.status == OrderStatus.ordered || b.status == OrderStatus.inLab).length,
+    );
+  }
+
+  @override
+  Stream<void> get changes => db.bills.changes;
 
   @override
   Stream<List<Bill>> watchActivityOn(DateTime day) =>
@@ -384,8 +410,15 @@ class MemorySettingsRepository implements SettingsRepository {
 
   @override
   Future<void> save(ShopSettings settings) async {
-    db.settings = settings;
-    db.settingsChanges.add(settings);
+    // As in the cloud: the price list is saved on its own.
+    db.settings = settings.copyWith(priceList: db.settings.priceList);
+    db.settingsChanges.add(db.settings);
+  }
+
+  @override
+  Future<void> savePriceList(List<PriceItem> items) async {
+    db.settings = db.settings.copyWith(priceList: items.take(kMaxPriceItems).toList());
+    db.settingsChanges.add(db.settings);
   }
 }
 
@@ -401,6 +434,17 @@ void seedDemoData(MemoryDatabase db) {
     address: 'Main Market, Sector 12',
     billPrefix: 'INV',
     rxPrefix: 'RX',
+    priceList: [
+      PriceItem(name: 'Metal frame', price: 1200),
+      PriceItem(name: 'Titan frame', price: 2400),
+      PriceItem(name: 'Single vision lens', category: ItemCategory.lens, price: 600),
+      PriceItem(name: 'Blue-cut lens', category: ItemCategory.lens, price: 1200),
+      PriceItem(name: 'Progressive lens', category: ItemCategory.lens, price: 4500),
+      PriceItem(name: 'Monthly contact lenses', category: ItemCategory.contactLens, price: 900),
+      PriceItem(name: 'Polarised sunglasses', category: ItemCategory.sunglasses, price: 1800),
+      PriceItem(name: 'Lens solution', category: ItemCategory.accessory, price: 250),
+      PriceItem(name: 'Eye test', category: ItemCategory.service, price: 100),
+    ],
   );
 
   final people = [
@@ -418,8 +462,10 @@ void seedDemoData(MemoryDatabase db) {
       name: p.$1,
       mobile: p.$2,
       age: p.$3,
+      dob: i == 0 ? DateTime(1974, 8, 15) : null,
       gender: p.$4,
       city: p.$5,
+      address: i == 0 ? '14 Gandhi Nagar, near the post office' : '',
       createdAt: daysAgo(40 - i * 5),
     );
     customers.add(c);
@@ -521,7 +567,8 @@ void seedDemoData(MemoryDatabase db) {
         BillItem(name: 'Metal frame', rate: 1200),
         BillItem(name: 'Progressive lens', category: ItemCategory.lens, qty: 2, rate: 1500),
       ],
-      [Payment(amount: 4200, date: daysAgo(400))],
+      // Delivered a year ago, ₹1,000 never paid: a due on the demo's Home screen.
+      [Payment(amount: 3200, date: daysAgo(400))],
       OrderStatus.delivered,
       rxId: 'rx1',
     ),

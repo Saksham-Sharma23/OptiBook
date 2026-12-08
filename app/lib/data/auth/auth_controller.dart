@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../device_data.dart';
+import '../prefs.dart';
 import '../photos/photo_sync.dart';
 import '../session.dart';
 import '../shop_eraser.dart';
@@ -73,6 +74,7 @@ class AuthController extends Notifier<AuthStage> {
     if (state is DemoMode && user == null) return;
     if (user == null) {
       _setSession(null);
+      _forgetShop();
       state = const SignedOut();
       // Signed out (by us, another device or an expired account): nothing of the
       // shop may stay on this phone. Also runs at a signed-out start, to catch a wipe
@@ -99,21 +101,69 @@ class AuthController extends Notifier<AuthStage> {
   Future<void> _resolve(AuthUser user) async {
     try {
       await _wiping;
+      if (_lastUser?.uid != user.uid) return; // signed out meanwhile
+      // Opened before on this phone: go straight in, and confirm with the server
+      // in the background (a restart no longer waits for the network).
+      final remembered = _rememberedShop(user.uid);
+      if (remembered != null) {
+        _enterShop(user, remembered);
+        unawaited(_confirmShop(user, remembered));
+        return;
+      }
       final shopId = await _auth.shopIdFor(user);
       if (_lastUser?.uid != user.uid) return; // signed out meanwhile
-      if (shopId == null) {
-        _setSession(null);
-        state = user.emailVerified ? NeedsShop(user) : NeedsVerification(user);
-      } else {
-        final session = ShopSession(shopId: shopId, uid: user.uid);
-        _setSession(session);
-        state = SignedIn(user, session);
-      }
+      _apply(user, shopId);
     } catch (e) {
       _setSession(null);
       state = SignedOut(error: e is AuthFailure ? e.message : 'Could not load your shop. Please try again.');
     }
   }
+
+  /// Checks the remembered shop with the server. Offline or a passing error keeps
+  /// it; a different answer (shop deleted or moved on another phone) is followed.
+  Future<void> _confirmShop(AuthUser user, String remembered) async {
+    final String? shopId;
+    try {
+      shopId = await _auth.shopIdFor(user);
+    } catch (_) {
+      return;
+    }
+    if (_lastUser?.uid != user.uid || shopId == remembered) return;
+    _apply(user, shopId);
+  }
+
+  /// Moves to the stage for [shopId] (null: no shop yet).
+  void _apply(AuthUser user, String? shopId) {
+    if (shopId == null) {
+      _forgetShop();
+      _setSession(null);
+      state = user.emailVerified ? NeedsShop(user) : NeedsVerification(user);
+    } else {
+      _enterShop(user, shopId);
+    }
+  }
+
+  void _enterShop(AuthUser user, String shopId) {
+    _rememberShop(user.uid, shopId);
+    final session = ShopSession(shopId: shopId, uid: user.uid);
+    _setSession(session);
+    state = SignedIn(user, session);
+  }
+
+  String? _rememberedShop(String uid) {
+    final saved = ref.read(prefsProvider)?.getString(kCachedShopPref);
+    if (saved == null) return null;
+    final parts = saved.split('|');
+    return parts.length == 2 && parts[0] == uid && parts[1].isNotEmpty ? parts[1] : null;
+  }
+
+  void _rememberShop(String uid, String shopId) {
+    final prefs = ref.read(prefsProvider);
+    final value = '$uid|$shopId';
+    if (prefs != null && prefs.getString(kCachedShopPref) != value) unawaited(prefs.setString(kCachedShopPref, value));
+  }
+
+  void _forgetShop() => unawaited(ref.read(prefsProvider)?.remove(kCachedShopPref) ?? Future<void>.value());
 
   void _setSession(ShopSession? s) {
     final n = ref.read(sessionProvider.notifier);

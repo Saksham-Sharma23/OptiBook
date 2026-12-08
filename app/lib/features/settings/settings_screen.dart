@@ -12,6 +12,7 @@ import '../../data/providers.dart';
 import '../../data/test_data.dart';
 import '../lock/app_lock.dart';
 import '../../widgets/common.dart';
+import '../../widgets/nav_surface.dart';
 import 'export_data.dart';
 
 const _kThemeModePref = 'themeMode';
@@ -92,6 +93,16 @@ class SettingsScreen extends ConsumerWidget {
                   ThemeMode.dark => 'Dark',
                 },
                 onChanged: (m) => ref.read(themeModeProvider.notifier).set(m),
+              ),
+              Padding(
+                padding: const EdgeInsets.fromLTRB(Space.xs, Space.lg, 0, Space.sm),
+                child: Text('Bottom bar', style: context.text.titleSmall),
+              ),
+              Segmented<NavBarStyle>(
+                values: NavBarStyle.values,
+                selected: ref.watch(navBarStyleProvider),
+                label: (s) => s.label,
+                onChanged: (s) => ref.read(navBarStyleProvider.notifier).set(s),
               ),
               if (account != null) ...[
                 const SectionLabel('Photo backup'),

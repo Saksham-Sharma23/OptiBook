@@ -8,7 +8,12 @@ import '../../data/models/bill.dart';
 import '../../widgets/common.dart';
 
 /// Bottom sheet asking for a payment amount and mode. [suggested] pre-fills the balance.
-Future<Payment?> askPayment(BuildContext context, {double? suggested, String title = 'Receive payment'}) {
+Future<Payment?> askPayment(
+  BuildContext context, {
+  double? suggested,
+  String title = 'Receive payment',
+  String action = 'Add payment',
+}) {
   final amount = TextEditingController(
       text: suggested == null || suggested <= 0 ? '' : suggested.toStringAsFixed(suggested % 1 == 0 ? 0 : 2));
   var mode = PaymentMode.cash;
@@ -54,7 +59,7 @@ Future<Payment?> askPayment(BuildContext context, {double? suggested, String tit
                 onChanged: (m) => setState(() => mode = m),
               ),
               const SizedBox(height: Space.xl),
-              FilledButton(onPressed: submit, child: const Text('Add payment')),
+              FilledButton(onPressed: submit, child: Text(action)),
             ],
           ),
         );

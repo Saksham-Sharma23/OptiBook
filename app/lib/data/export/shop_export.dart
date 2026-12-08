@@ -41,17 +41,17 @@ class ShopExport {
     return buildXlsx([
       XlsxSheet(
         'Customers',
-        ['Name', 'Mobile', 'Other mobile', 'Age', 'Gender', 'City', 'Address', 'Notes', 'Added on', 'Billed', 'Balance due', 'ID'],
+        ['Name', 'Mobile', 'Other mobile', 'Date of birth', 'Age', 'Sex', 'Address', 'City', 'Notes', 'Added on', 'Billed', 'Balance due', 'ID'],
         [
           for (final c in customers)
             [
-              c.name, c.mobile, c.altMobile, c.age, c.gender, c.city, c.address, c.notes, c.createdAt,
+              c.name, c.mobile, c.altMobile, c.dob, c.ageNow, c.genderLabel, c.address, c.city, c.notes, c.createdAt,
               sum(billsByCustomer[c.id] ?? const [], (b) => b.total),
               sum(billsByCustomer[c.id] ?? const [], (b) => b.hasDue ? b.balance : 0),
               c.id,
             ],
         ],
-        widths: [24, 14, 14, 6, 8, 14, 30, 30, 14, 12, 12, 24],
+        widths: [24, 14, 14, 13, 6, 8, 30, 14, 30, 14, 12, 12, 24],
       ),
       XlsxSheet(
         'Prescriptions',
@@ -113,7 +113,7 @@ class ShopExport {
         'format': 'optibook-export',
         'version': 1,
         'exportedAt': exportedAt.toIso8601String(),
-        'shop': settings.toMap(),
+        'shop': {...settings.toMap(), 'priceList': [for (final i in settings.priceList) i.toMap()]},
         'customers': [for (final c in customers) {'id': c.id, ...c.toMap()..remove('keywords')}],
         'prescriptions': [for (final r in prescriptions) {'id': r.id, ...r.toMap()..remove('keywords')}],
         'bills': [for (final b in bills) {'id': b.id, ...b.toMap()..remove('keywords')}],

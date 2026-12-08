@@ -194,7 +194,25 @@ class Bill {
   double get total => subtotal - discountAmount;
   double get paid => payments.fold(0, (s, p) => s + p.amount);
   double get balance => total - paid;
+
+  /// Money still to collect. Before delivery that's what the customer pays at
+  /// pick-up; see [isDue] for money owed.
   bool get hasDue => balance > 0.009;
+
+  /// Delivered: the order is done and this record is its bill.
+  bool get isBilled => status == OrderStatus.delivered;
+
+  /// A bill not fully paid: the customer took the order and still owes money.
+  /// (A balance on an order not yet delivered is paid at pick-up, not owed.)
+  bool get isDue => isBilled && hasDue;
+
+  /// Has a price: an order can be saved before its prices are known.
+  bool get priced => total > 0.009;
+
+  /// Paid, Partly paid or Unpaid, as stamped on the bill (No price yet before
+  /// any price is entered).
+  String get paymentLabel =>
+      !priced ? 'No price yet' : (!hasDue ? 'Paid' : (paid > 0.009 ? 'Partly paid' : 'Unpaid'));
 
   /// Words this bill can be found by (see search.dart).
   List<String> get keywords => billKeywords(customerName, customerMobile, billNo);

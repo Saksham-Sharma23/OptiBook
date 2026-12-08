@@ -80,7 +80,26 @@ class PhotoSyncController extends Notifier<PhotoSyncState> {
       if (!q.contains(item)) q.add(item);
     }
     await _store(q);
-    unawaited(run());
+    unawaited(_runWhenNumbered(rx));
+  }
+
+  /// Uploads once [rx] has its permanent number (it goes into the Drive file name).
+  /// A new prescription gets it about a second after saving when online; offline,
+  /// background sync uploads later instead.
+  Future<void> _runWhenNumbered(Prescription rx) async {
+    if (rx.hasTemporaryNumber) {
+      try {
+        await ref
+            .read(prescriptionRepositoryProvider)
+            .watch(rx.id)
+            .firstWhere((r) => r == null || !r.hasTemporaryNumber)
+            .timeout(const Duration(seconds: 30));
+      } catch (_) {
+        return; // Still offline: background sync takes over.
+      }
+      if (!ref.mounted) return; // Signed out meanwhile.
+    }
+    await run();
   }
 
   /// Ask for Drive permission (from a button), then upload everything waiting.
@@ -109,6 +128,10 @@ class PhotoSyncController extends Notifier<PhotoSyncState> {
     }
     state = state.copyWith(busy: true, connected: true, lastError: () => null);
     final rxRepo = ref.read(prescriptionRepositoryProvider);
+    // Photos of a prescription still waiting for its permanent number stay queued:
+    // the number goes into the Drive file name. Background sync numbers it, then
+    // runs this again.
+    final waiting = <PendingUpload>[];
     try {
       while (queue.isNotEmpty) {
         final item = queue.first;
@@ -118,7 +141,12 @@ class PhotoSyncController extends Notifier<PhotoSyncState> {
         if (rx == null || index < 0 || !await file.exists()) {
           // Prescription deleted, photo removed, or file gone: nothing to upload.
           queue = queue.sublist(1);
-          await _store(queue);
+          await _store([...waiting, ...queue]);
+          continue;
+        }
+        if (rx.hasTemporaryNumber) {
+          waiting.add(item);
+          queue = queue.sublist(1);
           continue;
         }
         final id = await cloud.upload(
@@ -131,7 +159,7 @@ class PhotoSyncController extends Notifier<PhotoSyncState> {
         final paths = [...rx.photoPaths]..[index] = 'drive:$id';
         await rxRepo.save(rx.copyWith(photoPaths: paths));
         queue = queue.sublist(1);
-        await _store(queue);
+        await _store([...waiting, ...queue]);
       }
     } catch (e, st) {
       dev.log('Photo upload paused; will retry', error: e, name: 'optibook');

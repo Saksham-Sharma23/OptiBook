@@ -24,14 +24,14 @@ void main() {
     expect(find.text('Ready for pick-up'), findsOneWidget);
   });
 
-  testWidgets('Tabs open customers, prescriptions and bills', (tester) async {
+  testWidgets('Tabs open customers, orders and bills', (tester) async {
     await pumpApp(tester);
 
     await tab(tester, 'Customers');
     expect(find.text('Ramesh Kumar'), findsOneWidget);
 
-    await tab(tester, 'Prescriptions');
-    expect(find.textContaining('RX-0005'), findsOneWidget);
+    await tab(tester, 'Orders');
+    expect(find.widgetWithText(FloatingActionButton, 'New order'), findsOneWidget);
 
     await tab(tester, 'Bills');
     expect(find.text('Bill Book'), findsWidgets);

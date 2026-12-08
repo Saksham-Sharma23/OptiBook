@@ -9,6 +9,7 @@ import '../../data/models/customer.dart';
 import '../../data/providers.dart';
 import '../../data/repositories/repositories.dart' show kPageSize;
 import '../../data/search.dart';
+import '../../core/router.dart' show shellScaffoldKey;
 import '../../widgets/common.dart';
 
 class CustomersScreen extends ConsumerStatefulWidget {
@@ -38,19 +39,25 @@ class _CustomersScreenState extends ConsumerState<CustomersScreen> {
     final customers = _sticky.keep(
       searching ? ref.watch(customerSearchProvider(_query)) : ref.watch(customerPageProvider(_limit)),
     );
-    final dues = <String, double>{};
-    for (final b in ref.watch(dueBillsProvider).value ?? const []) {
-      dues[b.customerId] = (dues[b.customerId] ?? 0) + b.balance;
-    }
+    // What the customers on screen owe: read for them only, not from every unpaid bill.
+    final dues = watchCustomerDues(ref, [for (final c in customers.value ?? const <Customer>[]) c.id]);
 
     return PageScaffold(
       title: 'Customers',
-      fab: FloatingActionButton.extended(
-        heroTag: 'customers-fab',
-        onPressed: () => context.push('/customers/new'),
-        icon: const Icon(Icons.add_rounded),
-        label: const Text('Add customer'),
-      ),
+      onMenu: () => shellScaffoldKey.currentState?.openDrawer(),
+      // In the title row, not a floating button: floating, it sat over the
+      // amounts due and the arrows at the right of the rows.
+      actions: [
+        FilledButton.icon(
+          onPressed: () => context.push('/customers/new'),
+          icon: const Icon(Icons.person_add_alt_1_rounded, size: 20),
+          label: const Text('Add'),
+          style: FilledButton.styleFrom(
+            minimumSize: const Size(48, 40),
+            padding: const EdgeInsets.symmetric(horizontal: 14),
+          ),
+        ),
+      ],
       slivers: [
         PagePad(
           child: SearchField(

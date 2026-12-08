@@ -35,5 +35,9 @@ class SessionNotifier extends Notifier<ShopSession?> {
   }
 }
 
+/// Phone preference remembering the signed-in account's shop ("uid|shopId"), so a
+/// restart opens the shop at once instead of waiting for the server. Cleared on sign-out.
+const kCachedShopPref = 'cachedShop';
+
 /// Overridden in tests with a fake Firestore.
 final firestoreProvider = Provider<FirebaseFirestore>((_) => FirebaseFirestore.instance);

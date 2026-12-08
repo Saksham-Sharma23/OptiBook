@@ -12,12 +12,29 @@ import '../../data/models/shop.dart';
 
 const _navy = PdfColor.fromInt(0xFF14365F);
 const _light = PdfColor.fromInt(0xFFEFF5FB);
+const _green = PdfColor.fromInt(0xFF1E7A46);
+const _red = PdfColor.fromInt(0xFFB42318);
 
-/// Builds the customer bill as a PDF (A5, fits phones and printers).
+/// The PDF fonts (regular, semi-bold, bold), loaded and parsed once per app run:
+/// every bill after the first is made without reading them again.
+Future<(pw.Font, pw.Font, pw.Font)>? _fontCache;
+
+Future<(pw.Font, pw.Font, pw.Font)> _fonts() {
+  final cached = _fontCache;
+  if (cached != null) return cached;
+  Future<pw.Font> load(String weight) async => pw.Font.ttf(await rootBundle.load('assets/fonts/Inter-$weight.ttf'));
+  final fonts = (load('400'), load('600'), load('700')).wait;
+  _fontCache = fonts;
+  // A failed load (it shouldn't happen) is tried again next time instead of being kept.
+  fonts.then((_) {}, onError: (Object _) => _fontCache = null);
+  return fonts;
+}
+
+/// Builds the customer's bill as a PDF (A5, fits phones and printers). Before
+/// the order is delivered it's headed ORDER (what was ordered, the advance and
+/// the balance due on delivery); after, BILL, stamped PAID, PARTLY PAID or UNPAID.
 Future<Uint8List> buildBillPdf(Bill bill, ShopSettings shop, {Prescription? rx}) async {
-  final base = pw.Font.ttf(await rootBundle.load('assets/fonts/Inter-400.ttf'));
-  final semi = pw.Font.ttf(await rootBundle.load('assets/fonts/Inter-600.ttf'));
-  final bolder = pw.Font.ttf(await rootBundle.load('assets/fonts/Inter-700.ttf'));
+  final (base, semi, bolder) = await _fonts();
   final doc = pw.Document(
     title: bill.billNo,
     author: shop.name,
@@ -49,12 +66,28 @@ Future<Uint8List> buildBillPdf(Bill bill, ShopSettings shop, {Prescription? rx})
       build: (_) => pw.Column(
         crossAxisAlignment: pw.CrossAxisAlignment.stretch,
         children: [
-          // Shop letterhead
-          pw.Text(shop.name, style: pw.TextStyle(color: _navy, fontSize: 17, fontWeight: pw.FontWeight.bold)),
-          if (shop.address.isNotEmpty) pw.Text(shop.address, style: small),
-          if (shop.phone.isNotEmpty || shop.gstin.isNotEmpty)
-            pw.Text([if (shop.phone.isNotEmpty) 'Phone ${shop.phone}', if (shop.gstin.isNotEmpty) 'GSTIN ${shop.gstin}'].join('   ·   '),
-                style: small),
+          // Shop letterhead, and what this document is.
+          pw.Row(
+            crossAxisAlignment: pw.CrossAxisAlignment.start,
+            children: [
+              pw.Expanded(
+                child: pw.Column(crossAxisAlignment: pw.CrossAxisAlignment.start, children: [
+                  pw.Text(shop.name, style: pw.TextStyle(color: _navy, fontSize: 17, fontWeight: pw.FontWeight.bold)),
+                  if (shop.address.isNotEmpty) pw.Text(shop.address, style: small),
+                  if (shop.phone.isNotEmpty || shop.gstin.isNotEmpty)
+                    pw.Text(
+                        [if (shop.phone.isNotEmpty) 'Phone ${shop.phone}', if (shop.gstin.isNotEmpty) 'GSTIN ${shop.gstin}']
+                            .join('   ·   '),
+                        style: small),
+                ]),
+              ),
+              pw.SizedBox(width: 12),
+              pw.Text(
+                bill.isBilled ? 'BILL' : 'ORDER',
+                style: pw.TextStyle(color: _navy, fontSize: 15, fontWeight: pw.FontWeight.bold, letterSpacing: 2),
+              ),
+            ],
+          ),
           pw.SizedBox(height: 8),
           pw.Container(height: 1.2, color: _navy),
           pw.SizedBox(height: 10),
@@ -70,11 +103,12 @@ Future<Uint8List> buildBillPdf(Bill bill, ShopSettings shop, {Prescription? rx})
                 ]),
               ),
               pw.Column(crossAxisAlignment: pw.CrossAxisAlignment.end, children: [
-                pw.Text('Bill No: ${bill.billNo}', style: bold),
+                pw.Text('${bill.isBilled ? 'Bill' : 'Order'} No: ${bill.billNo}', style: bold),
                 if (bill.hasTemporaryNumber) pw.Text('(temporary, issued offline)', style: small),
-                pw.Text('Date: ${formatDateTime(bill.date)}', style: const pw.TextStyle(fontSize: 9)),
+                pw.Text('${bill.isBilled ? 'Ordered' : 'Date'}: ${formatDateTime(bill.date)}', style: const pw.TextStyle(fontSize: 9)),
                 if (bill.deliveryDate != null)
-                  pw.Text('Delivery: ${formatDate(bill.deliveryDate!)}', style: const pw.TextStyle(fontSize: 9)),
+                  pw.Text('${bill.isBilled ? 'Delivered' : 'Delivery'}: ${formatDate(bill.deliveryDate!)}',
+                      style: const pw.TextStyle(fontSize: 9)),
               ]),
             ],
           ),
@@ -149,7 +183,37 @@ Future<Uint8List> buildBillPdf(Bill bill, ShopSettings shop, {Prescription? rx})
                 for (final p in bill.payments)
                   totalRow('Paid ${formatShortDate(p.date)} (${p.mode.label})', money(p.amount)),
                 pw.Divider(height: 6, color: PdfColors.grey400),
-                totalRow(bill.hasDue ? 'Balance due' : 'Fully paid', money(bill.balance.clamp(0, double.infinity)), strong: true),
+                totalRow(
+                  !bill.hasDue ? 'Fully paid' : (bill.isBilled ? 'Balance due' : 'Balance on delivery'),
+                  money(bill.balance.clamp(0, double.infinity)),
+                  strong: true,
+                ),
+                if (bill.isBilled) ...[
+                  pw.SizedBox(height: 10),
+                  // A rubber stamp: PAID in green, otherwise in red.
+                  pw.Align(
+                    alignment: pw.Alignment.centerRight,
+                    child: pw.Transform.rotate(
+                      angle: 0.06,
+                      child: pw.Container(
+                        padding: const pw.EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                        decoration: pw.BoxDecoration(
+                          border: pw.Border.all(color: bill.hasDue ? _red : _green, width: 1.6),
+                          borderRadius: pw.BorderRadius.circular(4),
+                        ),
+                        child: pw.Text(
+                          bill.paymentLabel.toUpperCase(),
+                          style: pw.TextStyle(
+                            color: bill.hasDue ? _red : _green,
+                            fontSize: 13,
+                            fontWeight: pw.FontWeight.bold,
+                            letterSpacing: 2,
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                ],
               ]),
             ),
           ]),

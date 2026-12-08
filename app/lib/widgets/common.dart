@@ -29,6 +29,7 @@ class PageScaffold extends StatelessWidget {
     this.large = true,
     this.onMenu,
     this.controller,
+    this.onRefresh,
   });
 
   final String title;
@@ -46,6 +47,9 @@ class PageScaffold extends StatelessWidget {
 
   /// For pages that move the scroll position themselves.
   final ScrollController? controller;
+
+  /// Pull down to refresh, for figures that aren't live (e.g. Home's totals).
+  final Future<void> Function()? onRefresh;
 
   @override
   Widget build(BuildContext context) {
@@ -80,25 +84,42 @@ class PageScaffold extends StatelessWidget {
       scrolledUnderElevation: 1,
       shadowColor: Colors.black.withValues(alpha: dark ? 0.5 : 0.15),
     );
-    return Scaffold(
-      floatingActionButton: fab,
-      bottomNavigationBar: bottomBar,
-      body: CustomScrollView(
-        controller: controller,
-        slivers: [
-          bar,
-          const DemoBanner(),
-          if (subtitle != null)
-            SliverToBoxAdapter(
-              child: Padding(
-                padding: const EdgeInsets.fromLTRB(Space.page, 0, Space.page, Space.md),
-                child: Text(subtitle!, style: context.text.bodyMedium),
-              ),
+    // On the tabs the page runs on under the floating bottom bar, which adds
+    // its height to the padding but not to the system's view padding (which
+    // is all the floating button allows for). Lift the button by the bar.
+    final mq = MediaQuery.of(context);
+    final barInset = (mq.padding.bottom - mq.viewPadding.bottom).clamp(0.0, double.infinity);
+    final scroll = CustomScrollView(
+      controller: controller,
+      // Pull-to-refresh needs the page to scroll even when it fits on screen.
+      physics: onRefresh == null ? null : const AlwaysScrollableScrollPhysics(),
+      slivers: [
+        bar,
+        const DemoBanner(),
+        if (subtitle != null)
+          SliverToBoxAdapter(
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(Space.page, 0, Space.page, Space.md),
+              child: Text(subtitle!, style: context.text.bodyMedium),
             ),
-          ...slivers,
-          const SliverToBoxAdapter(child: SizedBox(height: 96)),
-        ],
-      ),
+          ),
+        ...slivers,
+        // Room to scroll the last row clear of the floating button, plus,
+        // on the tabs, the bottom bar the page now scrolls under.
+        SliverToBoxAdapter(
+          child: SizedBox(height: 96 + (bottomBar == null ? MediaQuery.paddingOf(context).bottom : 0)),
+        ),
+      ],
+    );
+    return Scaffold(
+      floatingActionButton: fab == null || barInset == 0
+          ? fab
+          : Padding(
+              padding: EdgeInsets.only(bottom: barInset),
+              child: fab,
+            ),
+      bottomNavigationBar: bottomBar,
+      body: onRefresh == null ? scroll : RefreshIndicator(onRefresh: onRefresh!, child: scroll),
     );
   }
 }
@@ -1042,6 +1063,45 @@ class _SyncChipState extends ConsumerState<SyncChip> {
             ),
     );
   }
+}
+
+/// Shows [child] only once it has been on screen for [delay]; until then, nothing.
+/// For notices about something that usually sorts itself out in a moment (a new
+/// record's permanent number arrives about a second after saving when online).
+class AfterDelay extends StatefulWidget {
+  const AfterDelay({super.key, required this.child, this.delay = const Duration(seconds: 3)});
+  final Widget child;
+  final Duration delay;
+
+  @override
+  State<AfterDelay> createState() => _AfterDelayState();
+}
+
+class _AfterDelayState extends State<AfterDelay> {
+  Timer? _timer;
+  bool _show = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _timer = Timer(widget.delay, () {
+      if (mounted) setState(() => _show = true);
+    });
+  }
+
+  @override
+  void dispose() {
+    _timer?.cancel();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => AnimatedSize(
+    duration: Motion.medium,
+    curve: Motion.enter,
+    alignment: Alignment.topCenter,
+    child: _show ? widget.child : const SizedBox(width: double.infinity),
+  );
 }
 
 /// Strip under the page title while exploring sample data, which isn't kept.

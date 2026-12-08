@@ -106,7 +106,7 @@ class PrescriptionDetailScreen extends ConsumerWidget {
       bottomBar: BottomActionBar(
         child: FilledButton(
           onPressed: () => context.push('/bills/new?customerId=${rx.customerId}&rxId=${rx.id}'),
-          child: const Text('Create bill for this prescription'),
+          child: const Text('New order with this power'),
         ),
       ),
       slivers: [
@@ -114,15 +114,18 @@ class PrescriptionDetailScreen extends ConsumerWidget {
           padding: const EdgeInsets.symmetric(horizontal: Space.page),
           sliver: SliverList.list(
             children: [
-              if (rx.hasTemporaryNumber) ...[
-                const Note(
-                  icon: Icons.cloud_off_outlined,
-                  tone: 'warning',
-                  text: 'Saved offline with a temporary number. The permanent RX number is given automatically '
-                      'when you’re back online.',
+              if (rx.hasTemporaryNumber)
+                const AfterDelay(
+                  child: Padding(
+                    padding: EdgeInsets.only(bottom: Space.md),
+                    child: Note(
+                      icon: Icons.cloud_off_outlined,
+                      tone: 'warning',
+                      text: 'Saved offline with a temporary number. The permanent RX number is given automatically '
+                          'when you’re back online.',
+                    ),
+                  ),
                 ),
-                const SizedBox(height: Space.md),
-              ],
               Group(
                 children: [
                   GroupRow(

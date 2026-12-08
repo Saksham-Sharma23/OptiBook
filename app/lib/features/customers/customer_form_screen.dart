@@ -9,6 +9,7 @@ import '../../data/models/customer.dart';
 import '../../data/providers.dart';
 import '../../data/repositories/repositories.dart';
 import '../../widgets/common.dart';
+import '../../widgets/person_fields.dart';
 
 /// Create (customerId == null) or edit a customer. Pops with the saved [Customer].
 class CustomerFormScreen extends ConsumerStatefulWidget {
@@ -25,6 +26,7 @@ class _CustomerFormScreenState extends ConsumerState<CustomerFormScreen> {
   final _mobile = TextEditingController();
   final _alt = TextEditingController();
   final _age = TextEditingController();
+  final _dob = TextEditingController();
   final _city = TextEditingController();
   final _address = TextEditingController();
   final _notes = TextEditingController();
@@ -34,41 +36,54 @@ class _CustomerFormScreenState extends ConsumerState<CustomerFormScreen> {
   bool _saving = false;
   bool _more = false;
 
+  /// Set once initState is over (see [_load]).
+  bool _started = false;
+
   @override
   void initState() {
     super.initState();
     _load();
+    _started = true;
   }
 
+  /// Fills the form from the customer the profile page already shows, so it opens
+  /// at once; the customer is read only if nothing has it loaded.
   Future<void> _load() async {
     if (widget.customerId != null) {
-      final c = await ref.read(customerRepositoryProvider).get(widget.customerId!);
+      final id = widget.customerId!;
+      final c = ref.loaded(customerProvider(id)) ?? await ref.read(customerRepositoryProvider).get(id);
+      if (!mounted) return;
       if (c != null) {
         _existing = c;
         _name.text = c.name;
         _mobile.text = c.mobile;
         _alt.text = c.altMobile;
-        _age.text = c.age?.toString() ?? '';
+        _age.text = c.ageNow?.toString() ?? '';
+        _dob.text = c.dob == null ? '' : dobText(c.dob!);
         _city.text = c.city;
         _address.text = c.address;
         _notes.text = c.notes;
         _gender = c.gender;
-        _more = c.altMobile.isNotEmpty || c.address.isNotEmpty || c.notes.isNotEmpty;
+        _more = c.altMobile.isNotEmpty || c.notes.isNotEmpty;
       }
     }
     if (!mounted) return;
-    setState(() => _loading = false);
+    if (_started) {
+      setState(() => _loading = false);
+    } else {
+      _loading = false; // still in initState: the first frame shows the form
+    }
     _initial = _signature();
   }
 
   /// The form's contents when it opened, to tell whether anything changed since.
   String? _initial;
-  String _signature() => [_name, _mobile, _alt, _age, _city, _address, _notes].map((c) => c.text.trim()).join('|') + _gender;
+  String _signature() => [_name, _mobile, _alt, _age, _dob, _city, _address, _notes].map((c) => c.text.trim()).join('|') + _gender;
   bool _hasChanges() => _initial != null && _signature() != _initial;
 
   @override
   void dispose() {
-    for (final c in [_name, _mobile, _alt, _age, _city, _address, _notes]) {
+    for (final c in [_name, _mobile, _alt, _age, _dob, _city, _address, _notes]) {
       c.dispose();
     }
     super.dispose();
@@ -109,13 +124,16 @@ class _CustomerFormScreenState extends ConsumerState<CustomerFormScreen> {
       }
     }
 
-    final age = int.tryParse(_age.text.trim());
+    final dob = parseDob(_dob.text);
+    final age = dob != null ? ageOn(dob, DateTime.now()) : int.tryParse(_age.text.trim());
     final draft = (_existing ?? Customer(id: '', name: '', mobile: '', createdAt: DateTime.now())).copyWith(
       name: _name.text.trim(),
       mobile: mobile,
       altMobile: _alt.text.trim(),
       age: age,
       clearAge: age == null,
+      dob: dob,
+      clearDob: dob == null,
       gender: _gender,
       city: _city.text.trim(),
       address: _address.text.trim(),
@@ -180,37 +198,29 @@ class _CustomerFormScreenState extends ConsumerState<CustomerFormScreen> {
                     },
                   ),
                   const SizedBox(height: Space.md),
-                  Row(
-                    children: [
-                      SizedBox(
-                        width: 110,
-                        child: TextFormField(
-                          controller: _age,
-                          keyboardType: TextInputType.number,
-                          textInputAction: TextInputAction.next,
-                          inputFormatters: [...digits, LengthLimitingTextInputFormatter(3)],
-                          decoration: const InputDecoration(labelText: 'Age'),
-                          validator: (v) => (int.tryParse(v ?? '') ?? 0) > 120 ? 'Check the age' : null,
-                        ),
-                      ),
-                      const SizedBox(width: Space.md),
-                      Expanded(
-                        child: TextFormField(
-                          controller: _city,
-                          textCapitalization: TextCapitalization.words,
-                          inputFormatters: [LengthLimitingTextInputFormatter(60)],
-                          decoration: const InputDecoration(labelText: 'City'),
-                        ),
-                      ),
-                    ],
-                  ),
+                  DobAgeFields(dob: _dob, age: _age),
                   const SizedBox(height: Space.lg),
-                  const FieldLabel('Gender'),
-                  Segmented<String>(
-                    values: const ['M', 'F', 'O'],
-                    selected: _gender,
-                    label: (v) => {'M': 'Male', 'F': 'Female', 'O': 'Other'}[v]!,
-                    onChanged: (v) => setState(() => _gender = _gender == v ? '' : v),
+                  SexField(value: _gender, onChanged: (v) => setState(() => _gender = v)),
+                  const SizedBox(height: Space.lg),
+                  TextFormField(
+                    controller: _address,
+                    minLines: 1,
+                    maxLines: 3,
+                    maxLength: 500,
+                    keyboardType: TextInputType.streetAddress,
+                    textCapitalization: TextCapitalization.words,
+                    decoration: const InputDecoration(
+                      labelText: 'Address',
+                      hintText: 'House, street, area',
+                      counterText: '',
+                    ),
+                  ),
+                  const SizedBox(height: Space.md),
+                  TextFormField(
+                    controller: _city,
+                    textCapitalization: TextCapitalization.words,
+                    inputFormatters: [LengthLimitingTextInputFormatter(60)],
+                    decoration: const InputDecoration(labelText: 'City'),
                   ),
                   const SizedBox(height: Space.lg),
                   // Optional details stay folded away until needed.
@@ -230,14 +240,6 @@ class _CustomerFormScreenState extends ConsumerState<CustomerFormScreen> {
                               ),
                               const SizedBox(height: Space.md),
                               TextFormField(
-                                controller: _address,
-                                maxLines: 2,
-                                maxLength: 500,
-                                textCapitalization: TextCapitalization.sentences,
-                                decoration: const InputDecoration(labelText: 'Address', counterText: ''),
-                              ),
-                              const SizedBox(height: Space.md),
-                              TextFormField(
                                 controller: _notes,
                                 maxLines: 3,
                                 maxLength: 500,
@@ -254,7 +256,7 @@ class _CustomerFormScreenState extends ConsumerState<CustomerFormScreen> {
                             child: TextButton.icon(
                               onPressed: () => setState(() => _more = true),
                               icon: const Icon(Icons.add_rounded, size: 20),
-                              label: const Text('Address, notes and more'),
+                              label: const Text('Another mobile and private notes'),
                             ),
                           ),
                   ),

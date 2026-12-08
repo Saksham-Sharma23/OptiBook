@@ -16,7 +16,7 @@ import '../core/telemetry.dart';
 
 /// Preferences that belong to the signed-in shop. Device settings (app lock,
 /// hide in recent apps) are kept on sign-out.
-const kShopScopedPrefs = [kPendingUploadsPref, kDriveFolderPref, kDriveCustomerFoldersPref];
+const kShopScopedPrefs = [kPendingUploadsPref, kDriveFolderPref, kDriveCustomerFoldersPref, kCachedShopPref];
 
 /// Folders under the app's storage that hold shop photos.
 const _photoFolders = ['rx_photos', 'drive_photos'];

@@ -9,24 +9,23 @@ import '../../data/models/bill.dart';
 import '../../data/providers.dart';
 import '../../data/repositories/repositories.dart' show kPageSize;
 import '../../data/search.dart';
+import '../../core/router.dart' show shellScaffoldKey;
 import '../../widgets/common.dart';
 
+/// The Bills tab: delivered orders, which are the shop's bills, and whether
+/// they're paid. Orders still being made are on the Orders tab.
 enum BillFilter {
   all('All'),
-  due('Dues'),
-  inProgress('In progress'),
-  ready('Ready'),
-  delivered('Delivered');
+  due('Unpaid'),
+  paid('Paid');
 
   const BillFilter(this.label);
   final String label;
 
-  bool test(Bill b) => switch (this) {
+  bool test(Bill b) => b.isBilled && switch (this) {
         BillFilter.all => true,
         BillFilter.due => b.hasDue,
-        BillFilter.inProgress => b.status == OrderStatus.ordered || b.status == OrderStatus.inLab,
-        BillFilter.ready => b.status == OrderStatus.ready,
-        BillFilter.delivered => b.status == OrderStatus.delivered,
+        BillFilter.paid => !b.hasDue,
       };
 }
 
@@ -67,25 +66,21 @@ class _BillsScreenState extends ConsumerState<BillsScreen> {
   Widget build(BuildContext context) {
     final t = context.tokens;
     final searching = searchToken(_query) != null;
-    // Each filter reads its own targeted query instead of loading every bill.
-    // Dues and open orders come whole (they stay short); the rest are paged.
-    final paged = !searching && (_filter == BillFilter.all || _filter == BillFilter.delivered);
+    // Each filter reads its own targeted query instead of loading every bill, a
+    // page at a time: the unpaid bills, or the newest delivered orders.
+    final paged = !searching;
     final bills = _sticky.keep(searching
         ? ref.watch(billSearchProvider(_query))
         : switch (_filter) {
-            BillFilter.due => ref.watch(dueBillsProvider),
-            BillFilter.inProgress || BillFilter.ready => ref.watch(openOrdersProvider),
-            BillFilter.all => ref.watch(recentBillsProvider((limit: _limit, status: null))),
-            BillFilter.delivered => ref.watch(recentBillsProvider((limit: _limit, status: OrderStatus.delivered))),
+            BillFilter.due => ref.watch(dueBillsProvider(_limit)),
+            BillFilter.all || BillFilter.paid => ref.watch(recentBillsProvider((limit: _limit, status: OrderStatus.delivered))),
           });
+    // Unpaid comes a page at a time, so its header gives the counted totals of all of them.
+    final dueTotals = _filter == BillFilter.due && !searching ? ref.watch(billTotalsProvider).value : null;
     return PageScaffold(
       title: 'Bill Book',
-      fab: FloatingActionButton.extended(
-        heroTag: 'bills-fab',
-        onPressed: () => context.push('/bills/new'),
-        icon: const Icon(Icons.add_rounded),
-        label: const Text('New bill'),
-      ),
+      onMenu: () => shellScaffoldKey.currentState?.openDrawer(),
+      // No "New bill" here: every bill starts as an order (Orders tab).
       slivers: [
         PagePad(
           bottom: Space.md,
@@ -106,10 +101,16 @@ class _BillsScreenState extends ConsumerState<BillsScreen> {
           value: bills,
           builder: (list) {
             final shown = list.where(_filter.test).toList();
-            final due = shown.where((b) => b.hasDue).fold(0.0, (s, b) => s + b.balance);
+            final shownDue = shown.where((b) => b.hasDue).fold(0.0, (s, b) => s + b.balance);
             final total = shown.fold(0.0, (s, b) => s + b.total);
             final more = paged && list.length >= _limit;
-            final count = '${more ? 'Latest ' : ''}${shown.length} bill${shown.length == 1 ? '' : 's'}';
+            var count = '${more ? 'Latest ' : ''}${shown.length} bill${shown.length == 1 ? '' : 's'}';
+            var due = shownDue;
+            final totals = dueTotals;
+            if (totals != null) {
+              count = '${totals.dueBills} unpaid bill${totals.dueBills == 1 ? '' : 's'}';
+              due = totals.pendingDues;
+            }
             return SliverPadding(
               padding: const EdgeInsets.fromLTRB(Space.page, Space.lg, Space.page, 0),
               sliver: SliverToBoxAdapter(
@@ -122,12 +123,16 @@ class _BillsScreenState extends ConsumerState<BillsScreen> {
                           key: ValueKey('empty-$_filter'),
                           child: EmptyState(
                             icon: Icons.receipt_long_outlined,
-                            title: searching ? 'No match' : (list.isEmpty && _filter == BillFilter.all ? 'No bills yet' : 'Nothing here'),
+                            title: searching
+                                ? 'No match'
+                                : (list.isEmpty && _filter == BillFilter.all ? 'No bills yet' : 'Nothing here'),
                             message: searching
-                                ? 'No bill matches “${_query.trim()}”. Try a name, mobile number or bill number.'
-                                : list.isEmpty && _filter == BillFilter.all
-                                    ? 'Tap “New bill” to create your first bill.'
-                                    : 'No bills match this filter.',
+                                ? 'No bill matches “${_query.trim()}”. Orders not yet delivered are on the Orders tab.'
+                                : switch (_filter) {
+                                    BillFilter.all => 'An order becomes a bill when it’s delivered.',
+                                    BillFilter.due => 'Nothing unpaid: every delivered order is paid for.',
+                                    BillFilter.paid => 'No fully paid bills yet.',
+                                  },
                           ),
                         )
                       : Column(
@@ -138,16 +143,16 @@ class _BillsScreenState extends ConsumerState<BillsScreen> {
                               padding: const EdgeInsets.only(left: Space.xs, bottom: Space.sm),
                               child: Text.rich(
                                 TextSpan(children: [
-                                  TextSpan(text: '$count  ·  ${money(total)}'),
+                                  TextSpan(text: dueTotals != null ? count : '$count  ·  ${money(total)}'),
                                   if (due > 0) ...[
                                     const TextSpan(text: '  ·  '),
-                                    TextSpan(text: '${money(due)} due', style: TextStyle(color: t.danger, fontWeight: FontWeight.w600)),
+                                    TextSpan(text: '${money(due)} unpaid', style: TextStyle(color: t.danger, fontWeight: FontWeight.w600)),
                                   ],
                                 ]),
                                 style: context.text.bodyMedium?.copyWith(fontFeatures: tabular),
                               ),
                             ),
-                            Group(children: [for (final b in shown) BillRow(bill: b)]),
+                            Group(children: [for (final b in shown) BillRow(bill: b, showStatus: false)]),
                             if (more) ShowMoreButton(onPressed: () => setState(() => _limit += kPageSize)),
                           ],
                         ),
@@ -163,9 +168,12 @@ class _BillsScreenState extends ConsumerState<BillsScreen> {
 
 /// One bill in a grouped list.
 class BillRow extends StatelessWidget {
-  const BillRow({super.key, required this.bill, this.showCustomer = true});
+  const BillRow({super.key, required this.bill, this.showCustomer = true, this.showStatus = true});
   final Bill bill;
   final bool showCustomer;
+
+  /// The order's status (off on the Bills tab, where every bill is delivered).
+  final bool showStatus;
 
   @override
   Widget build(BuildContext context) {
@@ -188,8 +196,10 @@ class BillRow extends StatelessWidget {
                     [if (showCustomer) b.billNo, relativeDay(b.date)].join('  ·  '),
                     style: context.text.bodyMedium?.copyWith(height: 1.3),
                   ),
-                  const SizedBox(height: 6),
-                  StatusLabel(b.status),
+                  if (showStatus) ...[
+                    const SizedBox(height: 6),
+                    StatusLabel(b.status),
+                  ],
                 ],
               ),
             ),
@@ -197,12 +207,14 @@ class BillRow extends StatelessWidget {
             Column(
               crossAxisAlignment: CrossAxisAlignment.end,
               children: [
-                Text(money(b.total), style: context.text.titleMedium?.copyWith(fontFeatures: tabular)),
+                Text(b.priced ? money(b.total) : '—', style: context.text.titleMedium?.copyWith(fontFeatures: tabular)),
                 const SizedBox(height: 4),
                 Text(
-                  b.hasDue ? '${money(b.balance)} due' : 'Paid',
+                  !b.priced
+                      ? 'No price yet'
+                      : (!b.hasDue ? 'Paid' : (b.isBilled ? '${money(b.balance)} due' : '${money(b.balance)} on pick-up')),
                   style: context.text.labelMedium?.copyWith(
-                    color: b.hasDue ? t.danger : t.success,
+                    color: !b.priced ? t.textSecondary : (!b.hasDue ? t.success : (b.isBilled ? t.danger : t.textSecondary)),
                     fontWeight: FontWeight.w600,
                     fontFeatures: tabular,
                   ),

@@ -5,6 +5,8 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:optibook/data/auth/auth_controller.dart';
 import 'package:optibook/data/auth/auth_service.dart';
 import 'package:optibook/data/device_data.dart';
+import 'package:optibook/data/prefs.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:optibook/data/providers.dart';
 import 'package:optibook/data/session.dart';
 
@@ -208,6 +210,71 @@ void main() {
     fake.emit(const AuthUser(uid: 'e9', emailVerified: false));
     await settle();
     expect(stage(), isA<SignedIn>());
+  });
+
+  group('remembered shop (instant start)', () {
+    late SharedPreferences prefs;
+    late ProviderContainer c2;
+
+    Future<void> start({Map<String, Object> saved = const {}}) async {
+      SharedPreferences.setMockInitialValues(saved);
+      prefs = await SharedPreferences.getInstance();
+      c2 = ProviderContainer(overrides: [
+        authServiceProvider.overrideWithValue(fake),
+        deviceDataProvider.overrideWithValue(device),
+        prefsProvider.overrideWithValue(prefs),
+      ]);
+      addTearDown(c2.dispose);
+      c2.listen(authControllerProvider, (_, _) {}, fireImmediately: true);
+    }
+
+    AuthStage stage2() => c2.read(authControllerProvider);
+
+    test('the first sign-in asks the server, then remembers the shop', () async {
+      await start();
+      fake.shopOf['g1'] = 'shopX';
+      fake.emit(const AuthUser(uid: 'g1'));
+      await settle();
+      expect(stage2(), isA<SignedIn>());
+      expect(prefs.getString(kCachedShopPref), 'g1|shopX');
+    });
+
+    test('a restart opens the remembered shop even when the server can’t be reached', () async {
+      await start(saved: {kCachedShopPref: 'g1|shopX'});
+      fake.offline = true;
+      fake.emit(const AuthUser(uid: 'g1'));
+      await settle();
+      expect(stage2(), isA<SignedIn>());
+      expect(c2.read(sessionProvider)?.shopId, 'shopX');
+    });
+
+    test('a shop remembered for another account is not used', () async {
+      await start(saved: {kCachedShopPref: 'someoneElse|shopQ'});
+      fake.shopOf['g1'] = 'shopX';
+      fake.emit(const AuthUser(uid: 'g1'));
+      await settle();
+      expect(c2.read(sessionProvider)?.shopId, 'shopX');
+    });
+
+    test('the server’s answer wins when it differs (shop deleted on another phone)', () async {
+      await start(saved: {kCachedShopPref: 'g1|gone'});
+      fake.emit(const AuthUser(uid: 'g1')); // no shop for g1 on the server any more
+      await settle();
+      expect(stage2(), isA<NeedsShop>());
+      expect(c2.read(sessionProvider), isNull);
+      expect(prefs.getString(kCachedShopPref), isNull);
+    });
+
+    test('signing out forgets the shop', () async {
+      await start(saved: {kCachedShopPref: 'g1|shopX'});
+      fake.shopOf['g1'] = 'shopX';
+      fake.emit(const AuthUser(uid: 'g1'));
+      await settle();
+      await c2.read(authControllerProvider.notifier).signOut();
+      await settle();
+      expect(stage2(), isA<SignedOut>());
+      expect(prefs.getString(kCachedShopPref), isNull);
+    });
   });
 
   test('demo mode uses sample data and leaves back to login', () async {

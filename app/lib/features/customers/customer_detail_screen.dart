@@ -56,11 +56,11 @@ class _CustomerDetail extends ConsumerWidget {
     final c = customer;
     final rxs = ref.watch(customerPrescriptionsProvider(c.id)).value ?? const [];
     final bills = ref.watch(customerBillsProvider(c.id)).value ?? const [];
-    final due = bills.where((b) => b.hasDue).fold(0.0, (s, b) => s + b.balance);
+    final due = bills.where((b) => b.isDue).fold(0.0, (s, b) => s + b.balance);
     final spent = bills.fold(0.0, (s, b) => s + b.total);
     final meta = [
-      if (c.age != null) '${c.age} yrs',
-      if (c.gender.isNotEmpty) {'M': 'Male', 'F': 'Female', 'O': 'Other'}[c.gender]!,
+      if (c.ageNow != null) '${c.ageNow} yrs',
+      if (c.gender.isNotEmpty) c.genderLabel,
       if (c.city.isNotEmpty) c.city,
     ].join('  ·  ');
 
@@ -95,7 +95,7 @@ class _CustomerDetail extends ConsumerWidget {
               child: FilledButton.icon(
                 onPressed: () => context.push('/bills/new?customerId=${c.id}'),
                 icon: const Icon(Icons.add_rounded, size: 20),
-                label: const Text('New bill'),
+                label: const Text('New order'),
               ),
             ),
           ],
@@ -153,17 +153,10 @@ class _CustomerDetail extends ConsumerWidget {
                         ],
                       ),
                       ],
-                      if (c.address.isNotEmpty) ...[
-                        const SizedBox(height: Space.lg),
-                        Row(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Icon(Icons.location_on_outlined, size: 18, color: t.textTertiary),
-                            const SizedBox(width: Space.sm),
-                            Expanded(child: Text(c.address, style: context.text.bodyMedium)),
-                          ],
-                        ),
-                      ],
+                      if (c.dob != null || c.address.isNotEmpty) const SizedBox(height: Space.md),
+                      if (c.dob != null) _Detail(Icons.cake_outlined, 'Born ${formatDate(c.dob!)}'),
+                      if (c.address.isNotEmpty)
+                        _Detail(Icons.home_outlined, c.address),
                       if (c.notes.isNotEmpty) ...[
                         const SizedBox(height: Space.md),
                         Note(text: c.notes, icon: Icons.sticky_note_2_outlined),
@@ -238,11 +231,11 @@ class _CustomerDetail extends ConsumerWidget {
                         ],
                       ),
               ),
-              SectionLabel('Bills · ${bills.length}'),
+              SectionLabel('Orders · ${bills.length}'),
               FadeSlideIn(
                 index: 3,
                 child: bills.isEmpty
-                    ? Panel(child: Text('No bills yet.', style: context.text.bodyMedium))
+                    ? Panel(child: Text('No orders yet.', style: context.text.bodyMedium))
                     : Group(children: [for (final b in bills) BillRow(bill: b, showCustomer: false)]),
               ),
               const SizedBox(height: Space.xl),
@@ -270,4 +263,24 @@ class _Figure extends StatelessWidget {
           Text(value, style: context.text.titleLarge?.copyWith(color: color, fontFeatures: tabular)),
         ],
       );
+}
+
+/// An icon and a line of the customer's details (date of birth, address).
+class _Detail extends StatelessWidget {
+  const _Detail(this.icon, this.text);
+  final IconData icon;
+  final String text;
+
+  @override
+  Widget build(BuildContext context) => Padding(
+    padding: const EdgeInsets.only(top: Space.sm),
+    child: Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Icon(icon, size: 18, color: context.tokens.textTertiary),
+        const SizedBox(width: Space.sm),
+        Expanded(child: Text(text, style: context.text.bodyMedium)),
+      ],
+    ),
+  );
 }

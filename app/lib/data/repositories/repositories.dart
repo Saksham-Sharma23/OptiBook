@@ -29,6 +29,30 @@ const kSearchLimit = 50;
 /// Records upgraded per call of `upgradeOldRecords` (one batch).
 const kUpgradeBatch = 400;
 
+/// Most open orders listed (see [BillRepository.watchOpenOrders]).
+const kMaxOpenOrders = 500;
+
+/// Customers per query for their amounts due (Firestore allows 30 values in `in`).
+const kDueChunk = 30;
+
+/// The figures on Home that would otherwise need every open or unpaid bill.
+class BillTotals {
+  const BillTotals({
+    required this.dueBills,
+    required this.pendingDues,
+    required this.readyOrders,
+    required this.inProgressOrders,
+  });
+
+  /// Delivered bills not fully paid, and what they still owe.
+  final int dueBills;
+  final double pendingDues;
+
+  /// Orders ready for pick-up, and ordered or at the lab.
+  final int readyOrders;
+  final int inProgressOrders;
+}
+
 abstract class CustomerRepository {
   /// The first [limit] customers, sorted by name.
   Stream<List<Customer>> watchPage({int limit = kPageSize});
@@ -70,7 +94,9 @@ abstract class PrescriptionRepository {
   Stream<Prescription?> watch(String id);
   Future<Prescription?> get(String id);
 
-  /// Creates when id is empty (assigning the next RX number), otherwise updates.
+  /// Creates when id is empty, otherwise updates. Never waits for the network: a new
+  /// record may come back with a temporary number (RX-T-XXXX), replaced by the next
+  /// permanent one as soon as the server has the record.
   Future<Prescription> save(Prescription rx);
 
   /// Moves the prescription to the Trash.
@@ -102,11 +128,25 @@ abstract class BillRepository {
   /// Bills matching every word of [query] (customer name, mobile, bill number), newest first.
   Stream<List<Bill>> search(String query, {int limit = kSearchLimit});
 
-  /// Bills with a balance still to collect, newest first.
-  Stream<List<Bill>> watchDue();
+  /// Bills owed: delivered and not fully paid ([Bill.isDue]), newest first, the first [limit].
+  Stream<List<Bill>> watchDue({int limit = kPageSize});
 
-  /// Orders not yet delivered (ordered, in lab, ready), newest first.
+  /// Bills of these customers with money still to collect (any status), for the
+  /// amounts due on the Customers list. Reads only those bills.
+  Stream<List<Bill>> watchDueFor(List<String> customerIds);
+
+  /// Orders not yet delivered (ordered, in lab, ready), newest first; at most
+  /// [kMaxOpenOrders], the most a shop has on the go at once.
   Stream<List<Bill>> watchOpenOrders();
+
+  /// What Home counts: money owed, orders ready and in progress. Counted by the
+  /// server (a few reads, however many bills), or from the phone's copy when offline.
+  /// A one-off answer: watch [changes] to know when to ask again.
+  Future<BillTotals> totals();
+
+  /// Emits after this phone changes a bill, once the change has reached the cloud
+  /// (or after a few seconds if it hasn't: offline), so [totals] can be asked again.
+  Stream<void> get changes;
 
   /// Bills created on [day] or that received a payment on [day].
   Stream<List<Bill>> watchActivityOn(DateTime day);
@@ -115,7 +155,9 @@ abstract class BillRepository {
   Stream<Bill?> watch(String id);
   Future<Bill?> get(String id);
 
-  /// Creates when id is empty (assigning the next bill number), otherwise updates.
+  /// Creates when id is empty, otherwise updates. Never waits for the network: a new
+  /// bill may come back with a temporary number (INV-T-XXXX), replaced by the next
+  /// permanent one as soon as the server has the bill.
   ///
   /// An update needs [original], the copy the change was made from: only what differs
   /// from it is written (see [BillPatch]), so payments and edits made on another phone
@@ -171,6 +213,10 @@ abstract class SettingsRepository {
   /// One-off read (use instead of `watch().first`).
   Future<ShopSettings> get();
   Future<void> save(ShopSettings settings);
+
+  /// Replaces the shop's price list (owner only). Saved apart from the other
+  /// settings, so editing one never overwrites the other.
+  Future<void> savePriceList(List<PriceItem> items);
 }
 
 /// Where prescription photos are kept. Local files now, the owner's Google Drive in B3.
