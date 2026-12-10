@@ -722,6 +722,9 @@ class _AxisPickerState extends State<_AxisPicker> {
   late final _typed = TextEditingController(text: widget.current?.toString() ?? '');
   String? _problem;
 
+  /// 180° is horizontal: drawn to the right end when the finger took it there.
+  bool _endRight = false;
+
   /// Ends in 5 (5…175) rather than 0 (10…180).
   late bool _fives = (widget.current ?? widget.suggest ?? 0) % 10 == 5;
 
@@ -737,7 +740,8 @@ class _AxisPickerState extends State<_AxisPicker> {
   }
 
   /// Sets the dial from a drag, a nudge or a quick pick, and shows it in the box.
-  void _set(int v, {bool fromTyping = false}) {
+  void _set(int v, {bool fromTyping = false, bool endRight = false}) {
+    if (endRight != _endRight) setState(() => _endRight = endRight);
     if (v == _value) return;
     if (v % 5 == 0) Motion.tick(); // a click at every 5°, like a ruler
     setState(() {
@@ -750,13 +754,21 @@ class _AxisPickerState extends State<_AxisPicker> {
     });
   }
 
-  /// The axis under a finger at [local] on the dial of [size]: 1–180, where a
-  /// touch below the centre is the same meridian as the one above it.
+  /// The axis under a finger at [local] on the dial of [size], 1–180. Past
+  /// either end of the half-circle (below the base line) it stays at the end:
+  /// 180°, on the side the finger is.
   void _dial(Offset local, Size size) {
     final d = local - _TaboPainter.centreOf(size);
-    var deg = (math.atan2(-d.dy, d.dx) * 180 / math.pi).round() % 180;
-    if (deg <= 0) deg += 180;
-    _set(deg);
+    if (d.dy > 0) {
+      _set(180, endRight: d.dx > 0);
+      return;
+    }
+    final deg = (math.atan2(-d.dy, d.dx) * 180 / math.pi).round();
+    if (deg <= 0) {
+      _set(180, endRight: true); // 0° is written 180
+    } else {
+      _set(deg);
+    }
   }
 
   void _typedChanged(String text) {
@@ -860,6 +872,7 @@ class _AxisPickerState extends State<_AxisPicker> {
                 size: size,
                 painter: _TaboPainter(
                   axis: value,
+                  endRight: _endRight,
                   line: c.accent,
                   scale: c.hairline,
                   text: c.secondary,
@@ -1087,8 +1100,18 @@ class _AxisGlyph extends CustomPainter {
 /// The TABO half-circle (0° right, 90° top, 180° left) with the chosen axis drawn
 /// from the centre, and its value under it.
 class _TaboPainter extends CustomPainter {
-  _TaboPainter({required this.axis, required this.line, required this.scale, required this.text, required this.ink});
+  _TaboPainter({
+    required this.axis,
+    this.endRight = false,
+    required this.line,
+    required this.scale,
+    required this.text,
+    required this.ink,
+  });
   final int? axis;
+
+  /// Draw 180° to the right end (where 0 is) rather than the left.
+  final bool endRight;
   final Color line;
   final Color scale;
   final Color text;
@@ -1132,7 +1155,7 @@ class _TaboPainter extends CustomPainter {
       if (major) _label(canvas, '$d', centre + dir * (r + 13), text, 11.5);
     }
     if (axis case final ax?) {
-      final a = ax * _pi / 180;
+      final a = (ax == 180 && endRight ? 0 : ax) * _pi / 180;
       final end = centre + Offset(_cos(a), -_sin(a)) * (r - 2);
       canvas.drawLine(
         centre,
@@ -1152,7 +1175,8 @@ class _TaboPainter extends CustomPainter {
   }
 
   @override
-  bool shouldRepaint(_TaboPainter old) => old.axis != axis || old.line != line || old.ink != ink;
+  bool shouldRepaint(_TaboPainter old) =>
+      old.axis != axis || old.endRight != endRight || old.line != line || old.ink != ink;
 }
 
 double _sin(double a) => math.sin(a);

@@ -81,6 +81,23 @@ void main() {
     expect(find.text('87°'), findsOneWidget, reason: 'the axis lands in the grid');
   });
 
+  testWidgets('past either end of the dial it stays at 180°, never jumps to the other side', (tester) async {
+    await openRxForm(tester);
+    await setCyl(tester, 'Right', '-0.75');
+    await openAxis(tester, 'Right');
+    final r = tester.getRect(dial());
+    final centre = Offset(r.center.dx, r.bottom - 22);
+    await tester.tapAt(centre + const Offset(120, 12)); // below the base line, right side
+    await tester.pumpAndSettle();
+    expect(readout(tester), '180');
+    await tester.tapAt(centre + const Offset(-120, 12)); // below, left side
+    await tester.pumpAndSettle();
+    expect(readout(tester), '180');
+    await tester.tapAt(onDial(tester, 3));
+    await tester.pumpAndSettle();
+    expect(readout(tester), '3', reason: 'just above the base line on the right is a small axis');
+  });
+
   testWidgets('dragging down the dial turns it and never closes the sheet', (tester) async {
     await openRxForm(tester);
     await setCyl(tester, 'Right', '-0.75');
