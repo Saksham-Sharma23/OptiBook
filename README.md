@@ -10,15 +10,17 @@ One app serves many shops. Each shop signs in with Google and sees only its own 
 
 | Area | What it does |
 |---|---|
-| **Today** | Today's sales and collection, pending dues, orders ready and in progress, recent bills |
+| **Home** | Today's sales and collection, pending dues, orders ready and in progress, recent orders; ☰ side menu and a round + for a new order |
 | **Customers** | Search, add/edit with a duplicate-mobile check, profile with call/WhatsApp, total spent, balance, full history |
+| **Orders** | Open orders grouped by what to do first (ready, late, due today…); New order with customer, **Amount**, eye power, items, delivery and advance; Send to lab → Mark ready → Deliver, which makes it the bill |
 | **Prescriptions** | OD/OS power grid with tap-pickers (SPH, CYL, AXIS, ADD), VA, IPD, doctor or in-shop, photos, reading power, comparison with the last visit |
-| **Bill Book** | Items with suggestions, discount ₹/%, advance and instalments, previous-due warning, order tracking (Ordered → In lab → Ready → Delivered), PDF share/print, WhatsApp messages |
-| **Tools** | Power calculator (transposition, reading power, spherical equivalent), shop details and numbering |
-| **Search & lists** | Search every customer, bill and Rx by any name word, mobile number or bill/Rx number; lists load 50 at a time |
+| **Bills** | Delivered orders (All · Unpaid · Paid), discount ₹/%, advance and instalments, previous-due warning, Mark as paid, PDF download/share/print |
+| **Customer messages** | "Order ready" and payment reminder on WhatsApp, by first name and without bill numbers, in Friendly / Short / Formal / Hindi or the owner's own words |
+| **Tools** | Power calculator (transposition, reading power, spherical equivalent; lens choice with price in trial), price list, shop details and numbering |
+| **Search & lists** | Search every customer, bill and Rx by any name word (two words find the right person even with a common surname), a mobile number however it's typed (`+91 98765 43210`), or the bill/Rx number; lists load 50 at a time |
 | **Trash** | Deleting moves records to Trash (with Undo); restore within 30 days, then they are removed for good |
 | **Export** | Excel file of customers, prescriptions, bills, items and payments, shared from the phone or saved with a JSON backup to `OptiBook / Exports` in Drive |
-| **Account** | Google or email sign-in, shop setup, app lock (fingerprint / phone PIN), light/dark theme, demo mode with sample data, **Delete shop and account** |
+| **Account** | Google or email sign-in, shop setup, app lock (fingerprint / phone PIN, asks after 1, 5 or 15 minutes away), light/dark theme, demo mode with sample data, **Delete shop and account** |
 | **Offline** | Works without internet; data syncs when back online. Bills/Rx made offline get a temporary number (`INV-T-7F3K`) that becomes permanent on reconnect |
 | **Scan Rx** | Photograph a printed prescription slip: the power (SPH, CYL, AXIS, ADD, vision, PD) is read on the phone with Google ML Kit, filled in and highlighted for checking. Also on the power calculator |
 | **Photos** | Uploaded in the background to `OptiBook / Prescriptions / {Customer (mobile)} /` in the owner's Drive, cached on the phone |
@@ -29,7 +31,7 @@ One app serves many shops. Each shop signs in with Google and sees only its own 
 
 | Layer | Choice |
 |---|---|
-| App | Flutter 3.50 (Android first; web later), Riverpod, go_router, `material_ui`, Inter font |
+| App | Flutter 3.50 (Android first; web later), Riverpod, go_router, `material_ui`, Inter font, our own **Clarity** design system (`lib/core/clarity.dart`) |
 | Database + login | Firebase Authentication + Cloud Firestore (Spark/free plan), region `asia-south1` (Mumbai) |
 | Photos | Google Drive REST API, `drive.file` scope (the app only sees files it created) |
 | PDF / sharing | `pdf`, `printing`, `share_plus`, `url_launcher` |
@@ -42,10 +44,12 @@ One app serves many shops. Each shop signs in with Google and sees only its own 
 ```
 OptiBook/
 ├── README.md
+├── .github/workflows/release.yml  Builds the signed prod APK when a v* tag is pushed
+├── design/                        Copy of the design canvas and the logo (SVG/PNG)
 ├── docs/                          Planning and design documents
 └── app/                           Flutter project
     ├── lib/
-    │   ├── core/                  Theme (design tokens, light/dark), motion, router, formatting, optics maths, config
+    │   ├── core/                  Clarity design system, theme (light/dark), motion, router, formatting, optics maths, config
     │   ├── data/
     │   │   ├── models/            Customer, Prescription, Bill, ShopSettings (plain Dart, toMap/fromMap)
     │   │   ├── repositories/      Interfaces + memory (demo) and Firestore implementations
@@ -87,6 +91,12 @@ No Firebase account is needed to look around: on the sign-in screen choose **Exp
 
 To build the dev or prod APK and install it on a phone, see [INSTALL.md](INSTALL.md).
 
+### Release an APK for the shops
+```bash
+git tag v1.0.3 && git push origin v1.0.3
+```
+GitHub Actions builds the signed prod APK and attaches it to **Releases** (about 10 minutes). If `app/firebase/` changed since the last release, deploy the rules to prod too. Details in [INSTALL.md](INSTALL.md), section 5.
+
 ### Connect your own Firebase project
 The repo is configured for the dev project `optibook-4fe9f`. To use another project:
 
@@ -100,7 +110,8 @@ The repo is configured for the dev project `optibook-4fe9f`. To use another proj
    firebase apps:android:sha:create <android-app-id> <your-debug-SHA-1> --project <project-id>
    firebase deploy --only firestore:rules,firestore:indexes --project <project-id>
    ```
-4. Put the project's **web OAuth client ID** (`client_type 3` in `android/app/google-services.json`) into `googleServerClientId` in [app/lib/core/config.dart](app/lib/core/config.dart), and update [app/.firebaserc](app/.firebaserc).
+4. Put the project's **web OAuth client ID** (`client_type 3` in the flavor's `google-services.json`) into `googleWebClientId` in [app/lib/core/flavor.dart](app/lib/core/flavor.dart) (used on web only), and update [app/.firebaserc](app/.firebaserc).
+5. In Google Cloud for the project, enable the **Google Drive API** and add the `.../auth/drive.file` scope under Google Auth Platform → Data Access, or Drive won't connect.
 
 > A package name + signing key can be registered for Google sign-in in **one** Google Cloud project at a time. When moving projects, delete the Android OAuth client in the old project first.
 
@@ -111,13 +122,14 @@ The repo is configured for the dev project `optibook-4fe9f`. To use another proj
 ```bash
 cd app
 flutter analyze                         # static checks
-flutter test test/*.dart                # unit, widget, repository and auth tests
+flutter test test/*.dart                # unit, widget, repository and auth tests (237, Dec 2026)
 
 # Security rules on the Firestore emulator
 firebase emulators:exec --only firestore --project demo-optibook \
   "npm --prefix firebase/rules-test test"
 
-# Render every screen to PNG for visual review (writes test/screenshots/out/)
+# Render every screen to PNG for visual review (writes test/screenshots/out/).
+# The saved images predate the Clarity redesign, so these fail until regenerated.
 flutter test test/screenshots --update-goldens
 ```
 
@@ -139,7 +151,8 @@ Repository tests use `fake_cloud_firestore`; auth tests use a fake auth service;
 |---|---|
 | [docs/FDD.md](docs/FDD.md) | Functional design: users, workflow, every feature (FR-IDs), business rules (BR-IDs), status and backlog |
 | [docs/TDD.md](docs/TDD.md) | Technical design: architecture, data model, sync and numbering, security rules, build and release, known issues |
-| [INSTALL.md](INSTALL.md) | Build the dev and prod APKs and install them on a phone |
+| [INSTALL.md](INSTALL.md) | Build the dev and prod APKs, release from GitHub, install them on a phone |
+| [app/SETUP.md](app/SETUP.md) | Environments, signing, security rules, console steps, **troubleshooting** ("the cloud refused it", Drive won't connect) |
 | [docs/PROJECT_GUIDE.md](docs/PROJECT_GUIDE.md) | What we're building, features, review of the Optic Tool app |
 | [docs/DEVELOPMENT_PLAN.md](docs/DEVELOPMENT_PLAN.md) | Stack, architecture, all phases with status |
 | [docs/BACKEND_PLAN.md](docs/BACKEND_PLAN.md) | Backend design: data model, rules, Drive photos, Scan Rx, phases B0–B8 |

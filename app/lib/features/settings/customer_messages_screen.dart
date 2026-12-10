@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../core/clarity.dart';
 import '../../data/models/bill.dart';
+import '../../data/models/customer.dart';
 import '../../data/models/shop.dart';
 import '../../data/providers.dart';
 import '../../widgets/clarity_page.dart';
@@ -21,7 +22,10 @@ Bill _sample({bool paid = false}) => Bill(
   payments: [Payment(id: 'p', amount: paid ? 2500 : 1000, date: DateTime(2026))],
 );
 
-/// One of the two messages, with what the screen needs to show and change it.
+/// The sample customer for the birthday wish preview.
+final _sampleCustomer = Customer(id: 'sample', name: 'Ramesh Kumar', mobile: '', createdAt: DateTime(2026));
+
+/// One of the messages, with what the screen needs to show and change it.
 class _Message {
   const _Message({
     required this.heading,
@@ -30,7 +34,8 @@ class _Message {
     required this.custom,
     required this.starter,
     required this.render,
-    required this.hasOptionalBalance,
+    this.hasBalance = true,
+    this.hasOptionalBalance = false,
   });
   final String heading;
   final String editorTitle;
@@ -39,7 +44,13 @@ class _Message {
 
   /// What "Write your own" starts from the first time.
   final String starter;
-  final String Function(Bill, ShopSettings, MessageStyle, String) render;
+
+  /// The message in [style] (with the owner's [custom] text) for the sample customer:
+  /// with ₹1,500 still to pay, or fully [paid].
+  final String Function(ShopSettings shop, MessageStyle style, String custom, {required bool paid}) render;
+
+  /// Whether the message can mention the balance ({balance}); a birthday wish can't.
+  final bool hasBalance;
 
   /// Whether the balance can be absent (an order ready and fully paid), so the
   /// [square brackets] part is worth explaining.
@@ -53,7 +64,7 @@ final _messages = [
     style: readyStyleProvider,
     custom: readyCustomProvider,
     starter: kReadyTemplate,
-    render: readyMessage,
+    render: (shop, s, c, {required paid}) => readyMessage(_sample(paid: paid), shop, s, c),
     hasOptionalBalance: true,
   ),
   _Message(
@@ -62,8 +73,16 @@ final _messages = [
     style: reminderStyleProvider,
     custom: reminderCustomProvider,
     starter: kReminderTemplate,
-    render: paymentReminder,
-    hasOptionalBalance: false,
+    render: (shop, s, c, {required paid}) => paymentReminder(_sample(paid: paid), shop, s, c),
+  ),
+  _Message(
+    heading: 'Birthday wish',
+    editorTitle: 'Your birthday wish',
+    style: birthdayStyleProvider,
+    custom: birthdayCustomProvider,
+    starter: kBirthdayTemplate,
+    render: (shop, s, c, {required paid}) => birthdayWish(_sampleCustomer, shop, s, c),
+    hasBalance: false,
   ),
 ];
 
@@ -87,7 +106,6 @@ class CustomerMessagesScreen extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final shop = ref.watch(settingsProvider).value ?? const ShopSettings(name: '');
-    final sample = _sample();
 
     List<Widget> section(_Message m, {required double top}) {
       final selected = ref.watch(m.style);
@@ -101,8 +119,9 @@ class CustomerMessagesScreen extends ConsumerWidget {
                 _StyleOption(
                   label: s.label,
                   preview: custom.isEmpty
-                      ? 'Type the message in your own words. The customer’s name and balance are filled in for you.'
-                      : m.render(sample, shop, s, custom),
+                      ? 'Type the message in your own words. The customer’s name'
+                            '${m.hasBalance ? ' and balance are' : ' is'} filled in for you.'
+                      : m.render(shop, s, custom, paid: false),
                   selected: s == selected && custom.isNotEmpty,
                   action: custom.isEmpty ? 'Write' : 'Edit',
                   onTap: () => _write(context, ref, m, shop),
@@ -110,7 +129,7 @@ class CustomerMessagesScreen extends ConsumerWidget {
               else
                 _StyleOption(
                   label: s.label,
-                  preview: m.render(sample, shop, s, ''),
+                  preview: m.render(shop, s, '', paid: false),
                   selected: s == selected,
                   onTap: () => ref.read(m.style.notifier).set(s),
                 ),
@@ -129,6 +148,7 @@ class CustomerMessagesScreen extends ConsumerWidget {
         ),
         ...section(_messages[0], top: 18),
         ...section(_messages[1], top: 22),
+        ...section(_messages[2], top: 22),
         const SizedBox(height: 10),
         const ClarityFootnote('Shown here for a sample customer, Ramesh Kumar, with ₹1,500 still to pay.'),
         const SizedBox(height: 24),
@@ -216,7 +236,7 @@ class _TemplateEditorState extends State<_TemplateEditor> {
     final c = Clarity.of(context);
     final m = widget.message;
 
-    Widget preview(String label, Bill bill) => Column(
+    Widget preview(String label, {bool paid = false}) => Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         Text(label, style: inter(13, c.secondary, weight: FontWeight.w500)),
@@ -226,7 +246,7 @@ class _TemplateEditorState extends State<_TemplateEditor> {
           padding: const EdgeInsets.all(12),
           decoration: BoxDecoration(color: c.field, borderRadius: BorderRadius.circular(12)),
           child: Text(
-            _text.text.trim().isEmpty ? '…' : fillTemplate(_text.text, bill, widget.shop),
+            _text.text.trim().isEmpty ? '…' : m.render(widget.shop, MessageStyle.custom, _text.text, paid: paid),
             style: inter(14.5, c.ink, height: 1.4),
           ),
         ),
@@ -273,21 +293,21 @@ class _TemplateEditorState extends State<_TemplateEditor> {
                 children: [
                   insertButton('Name', '{name}'),
                   insertButton('Shop', '{shop}'),
-                  insertButton('Balance', '{balance}'),
+                  if (m.hasBalance) insertButton('Balance', '{balance}'),
                 ],
               ),
               const SizedBox(height: 10),
               Text(
-                '{name} becomes the customer’s first name, {shop} your shop’s name and {balance} what is still '
-                'to pay.${m.hasOptionalBalance ? ' Put a part in [square brackets] to leave it out when nothing is due.' : ''}',
+                m.hasBalance
+                    ? '{name} becomes the customer’s first name, {shop} your shop’s name and {balance} what is '
+                          'still to pay.${m.hasOptionalBalance ? ' Put a part in [square brackets] to leave it out '
+                                    'when nothing is due.' : ''}'
+                    : '{name} becomes the customer’s first name and {shop} your shop’s name.',
                 style: inter(13, c.secondary, height: 1.4),
               ),
               const SizedBox(height: 16),
-              preview('Preview, ₹1,500 still to pay', _sample()),
-              if (m.hasOptionalBalance) ...[
-                const SizedBox(height: 12),
-                preview('Preview, fully paid', _sample(paid: true)),
-              ],
+              preview(m.hasBalance ? 'Preview, ₹1,500 still to pay' : 'Preview'),
+              if (m.hasOptionalBalance) ...[const SizedBox(height: 12), preview('Preview, fully paid', paid: true)],
               const SizedBox(height: 20),
               ClarityButton(label: 'Save and use this', onPressed: () => Navigator.pop(context, _text.text)),
               const SizedBox(height: 8),

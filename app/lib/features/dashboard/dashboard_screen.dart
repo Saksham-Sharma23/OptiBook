@@ -17,6 +17,9 @@ import '../../widgets/common.dart' show SyncChip, friendlyError;
 import '../../widgets/contact_actions.dart';
 import '../../widgets/tab_header.dart' show NewOrderButton;
 import '../account/app_menu.dart' show displayName, signedInUser;
+import '../billing/customer_messages.dart' show greetingName;
+import '../birthdays/birthdays_screen.dart';
+import '../../data/birthdays.dart';
 
 /// Orders waiting to be picked up, shown under "Up next". A short, limited
 /// query: Home must not listen to every open order.
@@ -35,6 +38,7 @@ class DashboardScreen extends ConsumerWidget {
     final recent = ref.watch(latestBillsProvider);
     final ready = ref.watch(recentBillsProvider((limit: _upNextLimit, status: OrderStatus.ready))).value ?? const [];
     final demo = ref.watch(authControllerProvider) is DemoMode;
+    final birthdays = ref.watch(upcomingBirthdaysProvider).value ?? const <UpcomingBirthday>[];
 
     // The page runs on under the shell's floating bottom bar, which adds its
     // height to the padding but not to the system's view padding (all a
@@ -82,6 +86,13 @@ class DashboardScreen extends ConsumerWidget {
                     padding: pad,
                     sliver: SliverToBoxAdapter(
                       child: FadeSlideIn(index: 2, child: _NeedsAttention(stats: stats.value)),
+                    ),
+                  ),
+                if (birthdays.isNotEmpty)
+                  SliverPadding(
+                    padding: pad.copyWith(top: 10),
+                    sliver: SliverToBoxAdapter(
+                      child: FadeSlideIn(index: 3, child: _BirthdaysCard(birthdays: birthdays)),
                     ),
                   ),
                 if (ready.isNotEmpty)
@@ -550,6 +561,73 @@ class _AttentionTile extends StatelessWidget {
                 ),
                 const SizedBox(height: 1),
                 Text(label, style: inter(13, c.secondary, height: 1.3)),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// The week's birthdays, shown only when there are any: who and when, or that
+/// everyone has been wished. Opens the list with a WhatsApp wish for each.
+class _BirthdaysCard extends ConsumerWidget {
+  const _BirthdaysCard({required this.birthdays});
+  final List<UpcomingBirthday> birthdays;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final c = Clarity.of(context);
+    ref.watch(birthdayWishesProvider);
+    final wishes = ref.read(birthdayWishesProvider.notifier);
+    final n = birthdays.length;
+    final today = birthdays.where((b) => b.today).length;
+    final title = today == 0
+        ? '$n birthday${n == 1 ? '' : 's'} this week'
+        : (today == n ? '$n birthday${n == 1 ? '' : 's'} today' : '$today today · ${n - today} more this week');
+    String when(UpcomingBirthday b) =>
+        b.daysAway == 0 ? 'today' : (b.daysAway == 1 ? 'tomorrow' : DateFormat('EEE').format(b.date));
+    final allWished = birthdays.every(wishes.wished);
+    final names = birthdays.take(3).map((b) => '${greetingName(b.customer.name)} ${when(b)}').join(', ');
+    final subtitle = allWished ? 'All wished ✓' : (n > 3 ? '$names +${n - 3}' : names);
+    return Semantics(
+      button: true,
+      label: '$title. $subtitle',
+      excludeSemantics: true,
+      child: Material(
+        color: c.surface,
+        borderRadius: BorderRadius.circular(CRadius.card),
+        clipBehavior: Clip.antiAlias,
+        child: InkWell(
+          onTap: () => context.push('/birthdays'),
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(14, 12, 10, 12),
+            child: Row(
+              children: [
+                Container(
+                  width: 40,
+                  height: 40,
+                  decoration: BoxDecoration(color: c.accentSoft, shape: BoxShape.circle),
+                  child: Icon(Icons.cake_outlined, size: 21, color: c.accentText),
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(title, style: inter(16, c.ink, weight: FontWeight.w600)),
+                      const SizedBox(height: 1),
+                      Text(
+                        subtitle,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: inter(14, allWished ? c.paid : c.secondary),
+                      ),
+                    ],
+                  ),
+                ),
+                Icon(Icons.chevron_right_rounded, size: 22, color: c.secondary.withValues(alpha: 0.6)),
               ],
             ),
           ),

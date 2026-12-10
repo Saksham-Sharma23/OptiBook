@@ -7,6 +7,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'birthdays.dart' show kBirthdaysWishedPref;
 import 'photos/photo_cloud.dart' show kDriveCustomerFoldersPref, kDriveFolderPref;
 import 'photos/photo_sync.dart' show kFailedUploadsPref, kPendingUploadsPref, kUploadedPhotosPref;
 import 'prefs.dart';
@@ -23,6 +24,7 @@ const kShopScopedPrefs = [
   kDriveFolderPref,
   kDriveCustomerFoldersPref,
   kCachedShopPref,
+  kBirthdaysWishedPref,
 ];
 
 /// Folders under the app's storage that hold shop photos.

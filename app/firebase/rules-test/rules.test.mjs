@@ -267,6 +267,10 @@ describe('document validation', () => {
     await assertSucceeds(setDoc(doc(sam(), 'shops/A/customers/d2'), customer('sam', { dob: '' })));
     await assertFails(setDoc(doc(sam(), 'shops/A/customers/c4'), customer('sam', { dob: '14/03/1992' })));
     await assertFails(setDoc(doc(sam(), 'shops/A/customers/c4'), customer('sam', { dob: now })));
+    await assertSucceeds(setDoc(doc(sam(), 'shops/A/customers/d3'), customer('sam', { dob: '1992-03-14', birthday: '03-14' })));
+    await assertSucceeds(setDoc(doc(sam(), 'shops/A/customers/d4'), customer('sam', { dob: '', birthday: '' })));
+    await assertFails(setDoc(doc(sam(), 'shops/A/customers/c4'), customer('sam', { birthday: '14 March' })));
+    await assertFails(setDoc(doc(sam(), 'shops/A/customers/c4'), customer('sam', { birthday: 314 })));
     await assertFails(setDoc(doc(sam(), 'shops/A/prescriptions/r4'), rx('sam', { right: { ...eye, sph: 99 } })));
     await assertFails(setDoc(doc(sam(), 'shops/A/prescriptions/r4'), rx('sam', { left: { ...eye, prism: 2 } })));
   });

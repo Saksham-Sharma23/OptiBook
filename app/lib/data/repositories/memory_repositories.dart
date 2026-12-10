@@ -127,6 +127,10 @@ class MemoryCustomerRepository implements CustomerRepository {
   }
 
   @override
+  Stream<List<Customer>> watchBirthdays(List<String> days) =>
+      db.customers.watch((l) => l.where((c) => c.dob != null && days.contains(birthdayKey(c.dob!))).toList());
+
+  @override
   Future<Customer> save(Customer customer) async {
     final saved = customer.id.isEmpty
         ? Customer.fromMap(newId(), customer.toMap()..['createdAt'] = DateTime.now().toIso8601String())
@@ -478,7 +482,12 @@ void seedDemoData(MemoryDatabase db) {
       name: p.$1,
       mobile: p.$2,
       age: p.$3,
-      dob: i == 0 ? DateTime(1974, 8, 15) : null,
+      // Priya's birthday is always two days away, so the demo shows the Birthdays card.
+      dob: switch (i) {
+        0 => DateTime(1974, 8, 15),
+        1 => DateTime(now.year - p.$3, now.month, now.day + 2),
+        _ => null,
+      },
       gender: p.$4,
       city: p.$5,
       address: i == 0 ? '14 Gandhi Nagar, near the post office' : '',

@@ -21,9 +21,13 @@ Future<void> callNumber(BuildContext context, String mobile) async {
 }
 
 /// Opens WhatsApp chat with [mobile], optionally with a pre-filled message.
-Future<void> openWhatsApp(BuildContext context, String mobile, [String message = '']) async {
-  if (_missing(context, mobile)) return;
-  final uri = Uri.parse('https://wa.me/${_intl(mobile)}${message.isEmpty ? '' : '?text=${Uri.encodeComponent(message)}'}');
+/// True if WhatsApp opened (the person may still not send).
+Future<bool> openWhatsApp(BuildContext context, String mobile, [String message = '']) async {
+  if (_missing(context, mobile)) return false;
+  final uri = Uri.parse(
+    'https://wa.me/${_intl(mobile)}${message.isEmpty ? '' : '?text=${Uri.encodeComponent(message)}'}',
+  );
   final ok = await launchUrl(uri, mode: LaunchMode.externalApplication);
   if (!ok && context.mounted) toast(context, 'Could not open WhatsApp');
+  return ok;
 }

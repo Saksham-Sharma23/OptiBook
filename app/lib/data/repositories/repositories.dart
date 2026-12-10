@@ -65,6 +65,10 @@ abstract class CustomerRepository {
   Future<Customer?> get(String id);
   Future<Customer?> findByMobile(String mobile);
 
+  /// Customers whose stored birthday ("MM-dd", see `birthdayKey`) is one of [days]
+  /// (at most 30). Only they are read, however many customers the shop has.
+  Stream<List<Customer>> watchBirthdays(List<String> days);
+
   /// Creates when [Customer.id] is empty, otherwise updates. Returns the saved record.
   /// Renaming also updates the copied name/mobile on the customer's bills and prescriptions.
   Future<Customer> save(Customer customer);

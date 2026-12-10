@@ -33,7 +33,8 @@ import 'repositories.dart';
 /// Schema version written on every document, for migrations (older records are upgraded
 /// by `upgradeOldRecords`). 1: first release. 2: search `keywords`.
 /// 3: bill payments stored as a map keyed by payment id (was a list).
-const kSchemaVersion = 3;
+/// 4: name pairs in `keywords` (two-word search); customers' `birthday` ("MM-dd").
+const kSchemaVersion = 4;
 
 /// Model fields stored as Firestore Timestamps (models keep ISO strings).
 const _dateKeys = {'createdAt', 'date', 'deliveryDate'};
@@ -355,7 +356,8 @@ class _ShopStore {
     );
   }
 
-  /// Adds keywords to up to [kUpgradeBatch] documents saved before schema 2.
+  /// Brings up to [kUpgradeBatch] documents saved under an older schema up to date:
+  /// keywords (with name pairs), the birthday of customers, bill payments as a map.
   Future<int> upgrade(String collection) async {
     final q = await col(collection).where('schema', isLessThan: kSchemaVersion).limit(kUpgradeBatch).get();
     if (q.docs.isEmpty) return 0;
@@ -365,6 +367,8 @@ class _ShopStore {
           final raw = _read(d);
           b.update(d.reference, {
             'keywords': keywordsOf(collection, d.id, raw),
+            if ((collection == 'customers' ? Customer.fromMap(d.id, raw).dob : null) case final dob?)
+              'birthday': birthdayKey(dob),
             if (collection == 'bills' && raw['payments'] is List)
               'payments': toFirestore({for (final p in Payment.listFrom(raw['payments'])) p.id: p.toMap()}),
             'schema': kSchemaVersion,
@@ -449,6 +453,11 @@ class FirestoreCustomerRepository implements CustomerRepository {
   }
 
   @override
+  Stream<List<Customer>> watchBirthdays(List<String> days) => days.isEmpty
+      ? Stream.value(const [])
+      : _col.where('birthday', whereIn: days.take(30).toList()).snapshots().map(_list);
+
+  @override
   Future<Customer> save(Customer customer) async {
     final create = customer.id.isEmpty;
     // The phone's copy is enough to see what changed (it is where the edit started).
@@ -459,7 +468,10 @@ class FirestoreCustomerRepository implements CustomerRepository {
         : customer;
     final data = saved.toMap();
     // The save merges, so a date of birth that was removed must be cleared explicitly.
-    if (saved.dob == null && previous?.dob != null) data['dob'] = '';
+    if (saved.dob == null && previous?.dob != null) {
+      data['dob'] = '';
+      data['birthday'] = '';
+    }
     _fireAndForget(
       _col.doc(saved.id).set(_s.stamped(data, create: create), SetOptions(merge: true)),
       'Customer ${saved.name}',

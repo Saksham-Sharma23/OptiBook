@@ -1,10 +1,12 @@
-// The WhatsApp messages the shop sends its customers, in a few styles the owner picks
-// from in Settings → Customer messages. Edit the wording here. They greet the customer
-// by first name and never mention bill or order numbers, which mean nothing to them.
+// The WhatsApp messages the shop sends its customers ("order ready", payment reminder,
+// birthday wish), in a few styles the owner picks from in Settings → Customer messages.
+// Edit the wording here. They greet the customer by first name and never mention bill
+// or order numbers, which mean nothing to them.
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/format.dart';
 import '../../data/models/bill.dart';
+import '../../data/models/customer.dart';
 import '../../data/models/shop.dart';
 import '../../data/prefs.dart';
 
@@ -83,12 +85,14 @@ const kMaxTemplateLength = 600;
 /// The owner's own message for [bill]: {name} becomes the customer's first name, {shop} the
 /// shop's name and {balance} what is still to pay. A part in [square brackets] is kept only
 /// when something is due, so "[Please bring {balance}.]" vanishes once it's all paid.
-String fillTemplate(String template, Bill bill, ShopSettings shop) {
-  final due = bill.hasDue ? money(bill.balance) : null;
+String fillTemplate(String template, Bill bill, ShopSettings shop) =>
+    _fill(template, name: bill.customerName, shop: shop, due: bill.hasDue ? money(bill.balance) : null);
+
+String _fill(String template, {required String name, required ShopSettings shop, String? due}) {
   var text = template.replaceAllMapped(RegExp(r'\[([^\[\]]*)\]'), (m) => due == null ? '' : m[1]!);
   text = text.replaceAllMapped(RegExp(r'\{\s*(name|shop|balance)\s*\}', caseSensitive: false), (m) {
     return switch (m[1]!.toLowerCase()) {
-      'name' => greetingName(bill.customerName),
+      'name' => greetingName(name),
       'shop' => _shopName(shop, MessageStyle.friendly),
       _ => due ?? money(0),
     };
@@ -102,6 +106,31 @@ String fillTemplate(String template, Bill bill, ShopSettings shop) {
       .join('\n')
       .trim();
 }
+
+/// A birthday wish for [customer]. The owner's own wording ([custom]) can use {name}
+/// and {shop}; there's no balance in a birthday wish.
+String birthdayWish(
+  Customer customer,
+  ShopSettings shop, [
+  MessageStyle style = MessageStyle.friendly,
+  String custom = '',
+]) {
+  final name = greetingName(customer.name);
+  final from = _shopName(shop, style);
+  return switch (style) {
+    MessageStyle.custom when custom.trim().isNotEmpty => _fill(custom, name: customer.name, shop: shop),
+    MessageStyle.custom || MessageStyle.friendly =>
+      'Hi $name, wishing you a very happy birthday from all of us at $from! Have a wonderful year ahead. 🎂',
+    MessageStyle.short => 'Happy birthday, $name! Best wishes from $from. 🎂',
+    MessageStyle.formal =>
+      'Dear $name, warm birthday wishes from $from. May the year ahead bring you good health and happiness.',
+    MessageStyle.hindi =>
+      'जन्मदिन की हार्दिक शुभकामनाएँ, $name जी! $from की ओर से आपको आने वाले साल के लिए ढेर सारी खुशियाँ। 🎂',
+  };
+}
+
+/// What a "Write your own" birthday wish starts as.
+const kBirthdayTemplate = 'Happy birthday, {name}! Warm wishes from all of us at {shop}.';
 
 const _titles = {'mr', 'mrs', 'ms', 'miss', 'dr', 'shri', 'sri', 'smt', 'kumari'};
 
@@ -126,11 +155,17 @@ final readyStyleProvider = NotifierProvider<MessageStyleChoice, MessageStyle>(
 final reminderStyleProvider = NotifierProvider<MessageStyleChoice, MessageStyle>(
   () => MessageStyleChoice('reminderMessageStyle'),
 );
+final birthdayStyleProvider = NotifierProvider<MessageStyleChoice, MessageStyle>(
+  () => MessageStyleChoice('birthdayMessageStyle'),
+);
 
 /// The owner's own wording for each message, kept on this phone. Empty until written.
 final readyCustomProvider = NotifierProvider<CustomMessageText, String>(() => CustomMessageText('readyMessageCustom'));
 final reminderCustomProvider = NotifierProvider<CustomMessageText, String>(
   () => CustomMessageText('reminderMessageCustom'),
+);
+final birthdayCustomProvider = NotifierProvider<CustomMessageText, String>(
+  () => CustomMessageText('birthdayMessageCustom'),
 );
 
 class CustomMessageText extends Notifier<String> {

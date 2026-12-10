@@ -86,6 +86,9 @@ class Customer {
     // Left out when not given, so customers without one save under security
     // rules that predate the field. (Clearing a saved one: see the repository.)
     if (dob != null) 'dob': dobKey(dob!),
+    // Day and month only ("03-14"), so the next few days' birthdays can be asked for
+    // in one query. Left out without a date of birth, like `dob`.
+    if (dob != null) 'birthday': birthdayKey(dob!),
     'gender': gender,
     'city': city,
     'address': address,
@@ -118,6 +121,9 @@ int ageOn(DateTime dob, DateTime day) {
   if (day.month < dob.month || (day.month == dob.month && day.day < dob.day)) years--;
   return years < 0 ? 0 : years;
 }
+
+/// A birthday as stored and looked up: "03-14" (month-day), the same every year.
+String birthdayKey(DateTime d) => '${d.month.toString().padLeft(2, '0')}-${d.day.toString().padLeft(2, '0')}';
 
 /// A date of birth as stored: "1992-03-14". A plain date, not a timestamp, so
 /// no time zone can move a birthday to the day before.

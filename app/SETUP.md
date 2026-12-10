@@ -53,9 +53,14 @@ firebase deploy --only firestore --project optibook-4fe9f
 firebase deploy --only firestore --project optibook-prod
 ```
 
-**Bill versions (29 Nov 2026).** Bill edits must now raise `version` by exactly one, and payments are stored as a map keyed by payment id. App versions from before this change don't send `version`, so **their bill edits are refused under the new rules**. Deploy the rules to a project only together with installing the new app on every phone that uses it. Deployed to dev on 29 Nov 2026; **prod is still on the previous rules** until a new release APK goes out. (10 Dec 2026: the first GitHub release APK hit exactly this. See "Troubleshooting" below.)
+**Bill versions (29 Nov 2026).** Bill edits must now raise `version` by exactly one, and payments are stored as a map keyed by payment id. App versions from before this change don't send `version`, so **their bill edits are refused under the new rules**. Deploy the rules to a project only together with installing the new app on every phone that uses it. Deployed to dev on 29 Nov 2026 and to **prod on 10 Dec 2026**, with the first GitHub release APK (which was refused until then; see "Troubleshooting" below).
 
-**Every release: deploy the rules to prod together with the APK.** Whenever `firebase/firestore.rules` has changed since the last prod deploy, run `firebase deploy --only firestore --project optibook-prod` before or right after installing the new release APK. To check, look for changes since the last prod deploy with `git log -- firebase/firestore.rules`, and note the deploy date here.
+**Every release: deploy the rules to prod together with the APK.** Whenever `firebase/firestore.rules` has changed since the last prod deploy, run `firebase deploy --only firestore --project optibook-prod` before or right after installing the new release APK. To check, run `git diff --stat <last release tag> HEAD -- firebase` and note the deploy date here.
+
+| Prod deploy | Rules as of | With release |
+|---|---|---|
+| 10 Dec 2026 | `9402af0` (unchanged since `ddc0633`, 8 Dec) | v1.0.1, v1.0.2 |
+| **Pending** | customers' `birthday` field (birthday wishes) | the next release: **deploy before installing it**, or customers with a date of birth are refused |
 
 ## Troubleshooting
 
@@ -77,7 +82,7 @@ firebase deploy --only firestore --project optibook-prod
 
 Photos go to the owner's own Drive through Google sign-in with the `drive.file` scope (`lib/data/photos/photo_cloud.dart`). Dev and prod are separate Google Cloud projects, so **everything Drive needs must be set up in each project**.
 
-- *Seen 10 Dec 2026:* the GitHub release APK (v1.0.1) couldn't connect Drive. Its signature was checked and is right: SHA-1 `9a4b8ed7…af185`, the same as the Android OAuth client in the prod `google-services.json`. So the cause was the prod Cloud project, not the build.
+- *Seen 10 Dec 2026:* the GitHub release APK (v1.0.1) couldn't connect Drive. Its signature was checked and is right: SHA-1 `9a4b8ed7…af185`, the same as the Android OAuth client in the prod `google-services.json`. So the cause was the prod Cloud project, not the build: its consent screen was already *In production / External*, but **Data Access listed no scopes**, because the Drive API wasn't enabled there. **Fix:** enable the Drive API (step 1), add `drive.file` (step 3). Drive connected straight after, with no rebuild.
 - Since 10 Dec the message after a failed Connect names the reason, for example `(providerConfigurationError: …)`. It also goes to [Crashlytics (prod)](https://console.firebase.google.com/project/optibook-prod/crashlytics) as "Drive connect failed".
 
 Check, for **optibook-prod**:
@@ -118,12 +123,12 @@ Authentication → Settings:
 - **Sign-up quota:** about 100 sign-ups per hour, counted per IP address. This slows anyone scripting fake accounts; a real shop never comes close.
 - Enforcement mode **Require enforcement** (not "Notify"), minimum length 8, numeric character required. Leave "Force upgrade on sign-in" off.
 
-### 3. App Check ◐ (28 Nov 2026: Play Integrity registered on prod; debug tokens added, prod "release APK", dev "dev phones". Next: reinstall, watch metrics for a week, enforce)
+### 3. App Check ◐ (28 Nov 2026: Play Integrity registered on prod; debug tokens added, prod "release APK", dev "dev phones". 10 Dec 2026: release APKs from GitHub carry the prod token (secret `APP_CHECK_PROD_JSON`). Next: watch metrics for a week with the pilot shop, then enforce)
 The app is shared as an APK, not through Google Play, so it can't use Play Integrity. Instead each flavor has one **debug token** (a secret UUID) compiled into its builds, in the git-ignored files `app_check.dev.json` and `app_check.prod.json`. Back those up with the signing key.
 1. **Prod:** [App Check (prod)](https://console.firebase.google.com/project/optibook-prod/appcheck) → **Apps** → the **⋮** menu next to *OptiBook Android* → **Manage debug tokens** → **Add debug token**. Name it `shop APK` and paste the value from `app_check.prod.json`. Save.
    - If the ⋮ menu isn't there yet, first click **Register** on the app and choose Play Integrity (it does no harm), then come back.
 2. **Dev:** the same in [App Check (dev)](https://console.firebase.google.com/project/optibook-4fe9f/appcheck) for *OptiBook Dev Android*, with the value from `app_check.dev.json`.
-3. Rebuild and reinstall the apps with the commands at the top of this file (always with `--dart-define-from-file`).
+3. Rebuild and reinstall the apps with the commands at the top of this file (always with `--dart-define-from-file`). GitHub release builds do this themselves (INSTALL.md, section 5). If you change the prod token, update the `APP_CHECK_PROD_JSON` secret too (`tool/set-release-secrets.ps1`).
 4. Wait about a week, then open **App Check → APIs → Cloud Firestore**. When verified requests are close to 100%, click **Enforce**. Do dev first, then prod. Enforcing earlier blocks any phone still on an old build.
 5. **Limits of this approach:** the token is inside the APK, so someone who gets the APK file can extract it. Share the APK only with your shops. If it leaks, delete the token in the console, put a new UUID in the json file, and reinstall on the shops' phones. If you publish on Google Play later, build with `--dart-define=APP_CHECK=play` and register Play Integrity instead; that is much stronger.
 6. **Web:** create a reCAPTCHA v3 key and build with `--dart-define=RECAPTCHA_SITE_KEY=…`. Web is unprotected by App Check until then.
