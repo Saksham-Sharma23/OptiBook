@@ -1,16 +1,25 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../core/clarity.dart';
 import '../../core/motion.dart';
+import '../../core/format.dart';
 import '../../core/optics.dart';
+import '../../data/models/bill.dart' show BillItem, ItemCategory;
+import '../../data/models/lens.dart';
 import '../../data/models/prescription.dart';
+import '../../data/models/shop.dart' show PriceItem, kMaxPriceItems;
+import '../../data/providers.dart';
 import '../../data/scan/rx_parser.dart';
 import '../../data/scan/text_scanner.dart';
 import '../../widgets/clarity_page.dart';
 import '../../widgets/common.dart' show toast;
 import '../../widgets/power_grid.dart';
 import '../../widgets/scan_rx.dart';
+import '../billing/bill_form_screen.dart' show OrderDraft;
+import '../billing/payment_dialog.dart' show AmountField;
+import 'lens_picker.dart';
 
 /// Lens power calculator: transposition, reading power, spherical equivalent.
 class CalculatorScreen extends ConsumerStatefulWidget {
@@ -25,6 +34,75 @@ class _CalculatorScreenState extends ConsumerState<CalculatorScreen> {
   EyePower _left = const EyePower();
   RxScan? _scan;
   Set<String> _scanned = {};
+
+  /// The lens being worked out for this power (an experiment before New order).
+  LensSpec _lens = const LensSpec();
+
+  static String _norm(String s) => s.trim().toLowerCase().replaceAll(RegExp(r'\s+'), ' ');
+
+  /// The price list's entry for this lens, by its name (one price per pair).
+  PriceItem? _listed(List<PriceItem> list) {
+    if (!_lens.complete) return null;
+    final key = _norm(_lens.priceName);
+    return list.where((i) => _norm(i.name) == key).firstOrNull;
+  }
+
+  /// Saves a pair price for this lens to the price list.
+  Future<void> _addPrice() async {
+    final list = ref.read(settingsProvider).value?.priceList ?? const <PriceItem>[];
+    if (list.length >= kMaxPriceItems) {
+      toast(context, 'The price list can have up to $kMaxPriceItems entries');
+      return;
+    }
+    final amount = TextEditingController();
+    final price = await showClaritySheet<double>(
+      context,
+      (ctx) => Padding(
+        padding: EdgeInsets.fromLTRB(20, 0, 20, MediaQuery.viewInsetsOf(ctx).bottom + 24),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            SheetTitle('Add to price list', subtitle: _lens.priceName),
+            const SizedBox(height: 18),
+            AmountField(controller: amount, label: 'Price for a pair', autofocus: true),
+            const SizedBox(height: 20),
+            ClarityButton(
+              label: 'Save price',
+              onPressed: () {
+                final v = double.tryParse(amount.text.trim());
+                if (v != null && v > 0) Navigator.pop(ctx, v);
+              },
+            ),
+          ],
+        ),
+      ),
+    );
+    if (price == null || !mounted) return;
+    final name = _lens.priceName;
+    final next = [
+      for (final i in list)
+        if (_norm(i.name) != _norm(name)) i,
+      PriceItem(name: name, category: ItemCategory.lens, price: price),
+    ];
+    await ref.read(settingsRepositoryProvider).savePriceList(next);
+    if (mounted) toast(context, 'Added to your price list');
+  }
+
+  /// Opens New order with this power in "New power" and this lens as an item.
+  void _startOrder(double? pairPrice) {
+    final name = [_lens.priceName, if (_lens.side != LensSide.pair) _lens.side.label.toLowerCase()].join(' · ');
+    context.push(
+      '/bills/new',
+      extra: OrderDraft(
+        items: [
+          BillItem(name: name, category: ItemCategory.lens, rate: pairPrice == null ? 0 : pairPrice * _lens.priceShare),
+        ],
+        right: _right,
+        left: _left,
+      ),
+    );
+  }
 
   /// Fills the grid from a photo of a slip (the photo isn't kept here).
   Future<void> _scanSlip() async {
@@ -75,11 +153,14 @@ class _CalculatorScreenState extends ConsumerState<CalculatorScreen> {
     final hasCyl = (_right.cyl ?? 0) != 0 || (_left.cyl ?? 0) != 0;
     final hasAdd = _right.add != null || _left.add != null;
     final scanner = ref.read(textScannerProvider).available;
+    final listed = _listed(ref.watch(settingsProvider).value?.priceList ?? const []);
+    final price = listed == null ? null : listed.price * _lens.priceShare;
+    final changed = hasInput || _lens.complete || _lens.coatings.isNotEmpty || _lens.brand.isNotEmpty;
 
     return ClarityPage(
       title: 'Power calculator',
       actions: [
-        if (hasInput)
+        if (changed)
           TopBarButton(
             label: 'Reset',
             onPressed: () => setState(() {
@@ -87,12 +168,44 @@ class _CalculatorScreenState extends ConsumerState<CalculatorScreen> {
               _left = const EyePower();
               _scan = null;
               _scanned = {};
+              _lens = const LensSpec();
             }),
           ),
       ],
+      bottom: !_lens.complete
+          ? null
+          : Row(
+              children: [
+                Expanded(
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        price == null ? '₹ —' : money(price),
+                        style: inter(
+                          21,
+                          c.ink,
+                          weight: FontWeight.w600,
+                          spacing: -0.4,
+                        ).copyWith(fontFeatures: clarityTabular),
+                      ),
+                      Text(
+                        price == null ? 'no price yet' : (_lens.side == LensSide.pair ? 'per pair' : 'one lens'),
+                        style: inter(13, c.secondary, weight: FontWeight.w500),
+                      ),
+                    ],
+                  ),
+                ),
+                SizedBox(
+                  width: 170,
+                  child: ClarityButton(label: 'Start an order', onPressed: () => _startOrder(listed?.price)),
+                ),
+              ],
+            ),
       children: [
         Text(
-          'Transposition, reading power and spherical equivalent, worked out as you type.',
+          'Transposition, reading power and spherical equivalent, and the lens that suits it.',
           style: inter(15, c.secondary, height: 1.45),
         ),
         ClaritySectionLabel(
@@ -156,6 +269,14 @@ class _CalculatorScreenState extends ConsumerState<CalculatorScreen> {
             ),
           ),
         ],
+        const ClaritySectionLabel('Lens'),
+        LensPicker(lens: _lens, right: _right, left: _left, onChanged: (l) => setState(() => _lens = l)),
+        const ClaritySectionLabel('Your lens'),
+        _LensSummary(lens: _lens, price: price, onAddPrice: _addPrice),
+        if (_lens.complete)
+          const ClarityFootnote(
+            'How it reads on a bill and on the lab slip. “Start an order” carries this power and lens into New order.',
+          ),
         if (hasCyl)
           _result(
             'Transposed',
@@ -186,6 +307,85 @@ class _CalculatorScreenState extends ConsumerState<CalculatorScreen> {
             2,
           ),
       ],
+    );
+  }
+}
+
+/// The lens in words, and its price from the price list (or a way to add one).
+class _LensSummary extends StatelessWidget {
+  const _LensSummary({required this.lens, required this.price, required this.onAddPrice});
+  final LensSpec lens;
+
+  /// For this lens (half a pair's price for one side); null when not on the price list.
+  final double? price;
+  final VoidCallback onAddPrice;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = Clarity.of(context);
+    if (!lens.complete) {
+      return Container(
+        padding: const EdgeInsets.all(16),
+        decoration: BoxDecoration(color: c.surface, borderRadius: BorderRadius.circular(CRadius.card)),
+        child: Text(
+          'Choose a design and a material to see the lens and its price.',
+          style: inter(15, c.secondary, height: 1.4),
+        ),
+      );
+    }
+    final extras = [
+      if (lens.photochromic == Photochromic.none) 'no photochromic',
+      if (lens.tint == LensTint.none) 'no tint',
+    ];
+    return Container(
+      padding: const EdgeInsets.all(16),
+      decoration: BoxDecoration(color: c.surface, borderRadius: BorderRadius.circular(CRadius.card)),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Text(lens.title, style: inter(17, c.ink, weight: FontWeight.w600, height: 1.35)),
+          const SizedBox(height: 3),
+          Text([lens.details, ...extras].join(' · '), style: inter(14, c.secondary)),
+          Divider(height: 26, thickness: 1, color: c.hairline),
+          if (price != null)
+            Row(
+              children: [
+                Icon(Icons.check_rounded, size: 16, color: c.paid),
+                const SizedBox(width: 6),
+                Expanded(
+                  child: Text('From your price list', style: inter(13.5, c.paid, weight: FontWeight.w600)),
+                ),
+                Text(
+                  money(price!),
+                  style: inter(
+                    22,
+                    c.ink,
+                    weight: FontWeight.w700,
+                    spacing: -0.4,
+                  ).copyWith(fontFeatures: clarityTabular),
+                ),
+              ],
+            )
+          else
+            Row(
+              children: [
+                Expanded(child: Text('Not in your price list yet', style: inter(13.5, c.secondary, height: 1.35))),
+                TextButton(
+                  onPressed: onAddPrice,
+                  style: TextButton.styleFrom(
+                    backgroundColor: c.accentSoft,
+                    foregroundColor: c.accentText,
+                    minimumSize: const Size(0, 34),
+                    padding: const EdgeInsets.symmetric(horizontal: 14),
+                    shape: const StadiumBorder(),
+                    textStyle: inter(14, c.accentText, weight: FontWeight.w600),
+                  ),
+                  child: const Text('+ Add price'),
+                ),
+              ],
+            ),
+        ],
+      ),
     );
   }
 }

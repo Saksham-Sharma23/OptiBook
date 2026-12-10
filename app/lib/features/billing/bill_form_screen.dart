@@ -37,13 +37,25 @@ enum _Power {
   none,
 }
 
+/// What a new order can start with: items and a power, e.g. from the power
+/// calculator's lens picker.
+class OrderDraft {
+  const OrderDraft({this.items = const [], this.right = const EyePower(), this.left = const EyePower()});
+  final List<BillItem> items;
+  final EyePower right;
+  final EyePower left;
+}
+
 /// New order (optionally for a customer / prescription) or edit [billId]. An
 /// order is stored as a bill: the same record is printed or shared as the bill.
 class BillFormScreen extends ConsumerStatefulWidget {
-  const BillFormScreen({super.key, this.billId, this.customerId, this.prescriptionId});
+  const BillFormScreen({super.key, this.billId, this.customerId, this.prescriptionId, this.draft});
   final String? billId;
   final String? customerId;
   final String? prescriptionId;
+
+  /// Items and a power to start a new order with.
+  final OrderDraft? draft;
 
   @override
   ConsumerState<BillFormScreen> createState() => _BillFormScreenState();
@@ -154,6 +166,14 @@ class _BillFormScreenState extends ConsumerState<BillFormScreen> {
         if (c != null) _entry.link(c);
       }
       _rxPick = widget.prescriptionId;
+      if (widget.draft case final d?) {
+        _items.addAll(d.items);
+        if (!d.right.isEmpty || !d.left.isEmpty) {
+          _power = _Power.entered;
+          _right = d.right;
+          _left = d.left;
+        }
+      }
       unawaited(
         bills.previewNextNumber().then((n) {
           if (mounted && n != null) setState(() => _nextNo = n);

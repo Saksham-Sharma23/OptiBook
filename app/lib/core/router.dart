@@ -15,7 +15,7 @@ import 'motion.dart';
 import 'theme.dart';
 
 import '../features/billing/bill_detail_screen.dart';
-import '../features/billing/bill_form_screen.dart';
+import '../features/billing/bill_form_screen.dart' show BillFormScreen, OrderDraft;
 import '../features/billing/bills_screen.dart';
 import '../features/calculator/calculator_screen.dart';
 import '../features/customers/customer_detail_screen.dart';
@@ -105,6 +105,7 @@ final routerProvider = Provider<GoRouter>((ref) {
         (s) => BillFormScreen(
           customerId: s.uri.queryParameters['customerId'],
           prescriptionId: s.uri.queryParameters['rxId'],
+          draft: s.extra is OrderDraft ? s.extra! as OrderDraft : null,
         ),
       ),
       _page('/bills/:id', (s) => BillDetailScreen(billId: s.pathParameters['id']!)),

@@ -53,7 +53,32 @@ firebase deploy --only firestore --project optibook-4fe9f
 firebase deploy --only firestore --project optibook-prod
 ```
 
-**Bill versions (29 Nov 2026).** Bill edits must now raise `version` by exactly one, and payments are stored as a map keyed by payment id. App versions from before this change don't send `version`, so **their bill edits are refused under the new rules**. Deploy the rules to a project only together with installing the new app on every phone that uses it. Deployed to dev on 29 Nov 2026; **prod is still on the previous rules** until a new release APK goes out.
+**Bill versions (29 Nov 2026).** Bill edits must now raise `version` by exactly one, and payments are stored as a map keyed by payment id. App versions from before this change don't send `version`, so **their bill edits are refused under the new rules**. Deploy the rules to a project only together with installing the new app on every phone that uses it. Deployed to dev on 29 Nov 2026; **prod is still on the previous rules** until a new release APK goes out. (10 Dec 2026: the first GitHub release APK hit exactly this. See "Troubleshooting" below.)
+
+**Every release: deploy the rules to prod together with the APK.** Whenever `firebase/firestore.rules` has changed since the last prod deploy, run `firebase deploy --only firestore --project optibook-prod` before or right after installing the new release APK. To check, look for changes since the last prod deploy with `git log -- firebase/firestore.rules`, and note the deploy date here.
+
+## Troubleshooting
+
+### "…wasn't saved: the cloud refused it" (release APK only, dev works)
+
+**What it means.** Firestore answered `permission-denied` or `invalid-argument`, so the security rules refused the write. The text comes from `WriteFailure.message` in `lib/data/sync_status.dart`. It is not a network problem; offline writes just queue and sync later.
+
+**Most likely cause: prod rules are older than the app.** The rules list exactly which fields each document may have (`d.keys().hasOnly([...])`). When the app starts saving a new field, the old rules refuse the whole document. Dev usually gets the new rules first, so dev works and prod doesn't.
+
+- *Seen 10 Dec 2026:* the release APK built by GitHub Actions couldn't add customers or orders. The app now writes `dob` on customers and `version` plus a payments map on bills, but prod was still on the 28 Nov rules. **Fix:** `firebase deploy --only firestore --project optibook-prod`. No rebuild needed.
+- Quick test: `git diff <commit of last prod deploy> HEAD -- firebase/firestore.rules`. Any added key in a `hasOnly` list means prod needs a deploy.
+
+**Other causes, in order of likelihood:**
+1. **App Check enforced, token not accepted.** The prod APK sends the debug token from `app_check.prod.json` (in CI, from the `APP_CHECK_PROD_JSON` secret). If the token isn't registered on the prod app in the console (App Check → Apps → ⋮ → Manage debug tokens), or the secret was saved with the wrong text, every read and write fails, not only some. Signs: lists stay empty or show only cached data; logcat shows `Error getting App Check token`.
+2. **Wrong account or shop.** The rules need the caller to be a member of the shop (`member(shopId)`). Signing in with a different account, or a stale shop on the phone, gives the same message. Signing out and in again fixes a stale shop.
+3. **A value out of range.** The forms enforce the same limits as the rules, so this is rare. Compare the saved document with the matching `...Ok(d)` function in `firebase/firestore.rules`.
+
+**Reading the phone's log** (phone on wireless debugging, same Wi-Fi):
+```powershell
+adb connect <ip:port>
+adb logcat | Select-String -Pattern "Firestore|PERMISSION_DENIED|AppCheck"
+```
+`PERMISSION_DENIED` together with `Missing or insufficient permissions` means the rules refused it. Look for `AppCheck` lines in the same log to tell the token problem apart from a rules problem.
 
 **Live check** with only the public API key (what an attacker has). It creates a throwaway account, tries 8 attacks, then deletes the account. The last run (28 Nov 2026, dev) refused all 8. The script is kept outside the repo; ask Claude to re-run it after any rules change.
 

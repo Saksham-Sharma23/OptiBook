@@ -1,0 +1,90 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>B · Material sheet (dark)</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&amp;display=swap" rel="stylesheet">
+<style>:root{--ground:#0B0B0D;--surface:#1A1A1E;--field:#242428;--track:#2A2A2E;--hair:#2A2A2E;--ink:#F4F4F5;--inv:#111114;--sec:#A1A1A8;--accent:#3D6BF5;--accentText:#8AAAFF;--accentSoft:#1B2540;--paid:#3FCB86;--paidSoft:#173528;--waiting:#E8A33D;--waitingSoft:#33270F;--on:#3A3A40;--bar:rgba(26,26,30,.94);--chev:#6A6A72}
+body{margin:0;font-family:Inter,system-ui,sans-serif;-webkit-font-smoothing:antialiased;color:var(--ink);background:var(--ground)}
+*{box-sizing:border-box}
+.n{font-variant-numeric:tabular-nums}
+a{color:var(--accentText);text-decoration:none}
+.page{width:390px;background:var(--ground);position:relative;overflow:hidden}
+.top{height:56px;display:flex;align-items:center;justify-content:space-between;padding:0 12px}
+.back{display:flex;align-items:center;gap:4px;font-size:16px;font-weight:500;color:var(--accentText)}
+.pad{padding:0 16px}
+h1{margin:2px 4px 0;font-size:32px;font-weight:700;letter-spacing:-1px}
+.lede{margin:6px 4px 0;font-size:15px;line-height:1.45;color:var(--sec)}
+.lbl{display:flex;justify-content:space-between;align-items:center;font-size:12.5px;font-weight:600;letter-spacing:.6px;text-transform:uppercase;color:var(--sec);margin:22px 6px 8px}
+.lbl a{font-size:14px;letter-spacing:0;text-transform:none;font-weight:600}
+.card{background:var(--surface);border-radius:18px;overflow:hidden}
+.hr{height:1px;background:var(--hair);margin-left:16px}
+.cell{height:44px;border-radius:11px;background:var(--field);display:flex;align-items:center;justify-content:center;font-size:15px;font-weight:600}
+.h{font-size:11.5px;font-weight:600;color:var(--sec);text-align:center}
+.sec{padding:14px 16px}
+.sec .t{display:flex;justify-content:space-between;align-items:baseline;font-size:13px;font-weight:600;color:var(--sec);margin-bottom:9px}
+.sec .t i{font-style:normal;font-weight:500;font-size:12.5px}
+.chips{display:flex;flex-wrap:wrap;gap:7px}
+.chip{height:34px;border-radius:17px;padding:0 13px;display:inline-flex;align-items:center;gap:6px;font-size:14px;font-weight:500;background:var(--field);color:var(--ink)}
+.chip small{font-size:12px;color:var(--sec);font-weight:500}
+.chip.on{background:var(--ink);color:var(--inv);font-weight:600}
+.chip.on small{color:var(--inv);opacity:.7}
+.tip{display:flex;gap:7px;align-items:flex-start;margin-top:9px;font-size:12.5px;line-height:1.4;color:var(--accentText);font-weight:500}
+.seg{display:grid;background:var(--track);border-radius:11px;padding:3px}
+.seg span{height:32px;display:flex;align-items:center;justify-content:center;font-size:13.5px;font-weight:500;border-radius:9px}
+.seg span.on{background:var(--on);font-weight:600;box-shadow:0 1px 3px rgba(0,0,0,.18)}
+.row{display:flex;align-items:center;gap:12px;padding:13px 16px;min-height:50px}
+.row .k{flex:1;font-size:16px}
+.row .v{font-size:15px;color:var(--sec);text-align:right}
+.kv{display:flex;justify-content:space-between;padding:8px 4px;font-size:15px}
+.kv .k{color:var(--sec)}
+.foot{position:absolute;left:0;right:0;bottom:0;background:var(--bar);border-top:1px solid var(--hair);padding:10px 16px 26px;display:flex;align-items:center;gap:14px}
+.btn{height:52px;border-radius:15px;background:var(--accent);color:#fff;font-size:16.5px;font-weight:600;display:flex;align-items:center;justify-content:center;padding:0 18px}
+.note{font-size:13px;line-height:1.45;color:var(--sec);margin:8px 6px 0}
+.dim{position:absolute;inset:0;background:rgba(0,0,0,.45)}
+.sheet{position:absolute;left:0;right:0;bottom:0;background:var(--surface);border-radius:28px 28px 0 0;padding:10px 0 26px}
+.grab{width:36px;height:5px;border-radius:3px;background:var(--track);margin:0 auto 14px}
+.opt{display:flex;gap:12px;align-items:flex-start;padding:12px 20px}
+.radio{width:22px;height:22px;border-radius:11px;box-shadow:inset 0 0 0 2px var(--chev);flex:none;margin-top:1px}
+.radio.on{box-shadow:inset 0 0 0 7px var(--accent)}
+.tag{font-size:11.5px;font-weight:600;border-radius:999px;padding:2px 8px;background:var(--paidSoft);color:var(--paid);margin-left:6px}
+</style>
+</helmet>
+<div class="page" style="height:1040px">
+
+<div class="top"><span class="back"><svg width="12" height="20" viewBox="0 0 12 20" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 2L2 10l8 8"/></svg>Back</span><a href="#" style="font-size:16px;font-weight:500">Reset</a></div>
+<div class="pad">
+  <h1>Power calculator</h1>
+  <div class="lede">Transposition, reading power and spherical equivalent, and now the lens that suits it.</div>
+  <div class="lbl">Enter power <a href="#">Scan slip</a></div>
+  <div class="card" style="padding:14px 12px 12px">
+    <div style="display:grid;grid-template-columns:40px repeat(4,minmax(0,1fr));gap:6px;align-items:center">
+      <span></span><span class="h">SPH</span><span class="h">CYL</span><span class="h">AXIS</span><span class="h">ADD</span>
+      <b style="font-size:13px">R</b><span class="cell n">−3.00</span><span class="cell n">−0.75</span><span class="cell n">180</span><span class="cell n">+2.00</span>
+      <b style="font-size:13px">L</b><span class="cell n">−2.75</span><span class="cell n">−0.50</span><span class="cell n">170</span><span class="cell n">+2.00</span>
+    </div>
+  </div>
+</div>
+<a href="CalcLensRowsDark.dc.html" class="dim" aria-label="Close"></a>
+<div class="sheet">
+  <div class="grab"></div>
+  <div style="display:flex;justify-content:space-between;align-items:center;padding:0 20px 6px">
+    <div style="font-size:22px;font-weight:700;letter-spacing:-.4px">Material</div>
+    <a href="CalcLensRowsDark.dc.html" style="font-size:16px;font-weight:600">Done</a>
+  </div>
+  <div style="font-size:13.5px;color:var(--sec);padding:0 20px 6px">For −3.00 with −0.75 CYL</div>
+<div class="opt"><span class="radio"></span><div style="flex:1"><div style="font-size:16px;font-weight:500">CR-39 · 1.50</div><div style="font-size:13.5px;color:var(--sec);line-height:1.4;margin-top:2px">Standard plastic. Light and affordable; gets thick above ±3.00.</div></div></div><div class="opt"><span class="radio"></span><div style="flex:1"><div style="font-size:16px;font-weight:500">Poly · 1.59</div><div style="font-size:13.5px;color:var(--sec);line-height:1.4;margin-top:2px">Polycarbonate. Very tough: for children, sports and rimless frames.</div></div></div><div class="opt"><span class="radio on"></span><div style="flex:1"><div style="font-size:16px;font-weight:600">1.56<span class=tag>Suits this power</span></div><div style="font-size:13.5px;color:var(--sec);line-height:1.4;margin-top:2px">Mid-index. Thinner than CR-39; good up to ±4.00.</div></div></div><div class="opt"><span class="radio"></span><div style="flex:1"><div style="font-size:16px;font-weight:500">1.60</div><div style="font-size:13.5px;color:var(--sec);line-height:1.4;margin-top:2px">Thinner and lighter; good up to ±6.00.</div></div></div><div class="opt"><span class="radio"></span><div style="flex:1"><div style="font-size:16px;font-weight:500">1.67</div><div style="font-size:13.5px;color:var(--sec);line-height:1.4;margin-top:2px">High-index for ±6.00 to ±8.00.</div></div></div><div class="opt"><span class="radio"></span><div style="flex:1"><div style="font-size:16px;font-weight:500">1.74</div><div style="font-size:13.5px;color:var(--sec);line-height:1.4;margin-top:2px">The thinnest, for ±8.00 and above.</div></div></div><div class="opt"><span class="radio"></span><div style="flex:1"><div style="font-size:16px;font-weight:500">Glass</div><div style="font-size:13.5px;color:var(--sec);line-height:1.4;margin-top:2px">Scratch-resistant but heavier; used for PG (Photogrey).</div></div></div></div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":390,"height":1040}}'>
+class Component extends DCLogic {
+  renderVals() { return {}; }
+}
+</script>
+</body>
+</html>

@@ -4,6 +4,12 @@
 #   git tag v1.2.0
 #   git push origin v1.2.0
 #
+# This builds only the app. If app/firebase/firestore.rules changed since the last
+# prod deploy, also run, from app/:
+#   firebase deploy --only firestore --project optibook-prod
+# Otherwise prod refuses the new fields and the app says "the cloud refused it"
+# (see "Troubleshooting" in app/SETUP.md).
+#
 # The tag sets the app's version: v1.2.0 becomes version name 1.2.0 and version
 # code 10200 (major × 10000 + minor × 100 + patch), so each release installs over
 # the one before.

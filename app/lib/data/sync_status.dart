@@ -14,6 +14,9 @@ class WriteFailure {
   final Object error;
 
   /// One sentence for a snackbar.
+  ///
+  /// "The cloud refused it" means the security rules said no. If it happens on prod but not
+  /// dev, the prod rules are usually older than the app: see "Troubleshooting" in SETUP.md.
   String get message {
     final code = error is FirebaseException ? (error as FirebaseException).code : '';
     return switch (code) {
