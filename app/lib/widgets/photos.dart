@@ -1,4 +1,5 @@
 import 'dart:io';
+import 'dart:math' as math;
 
 import 'package:flutter/services.dart' show SystemUiOverlayStyle;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -14,10 +15,15 @@ import 'common.dart';
 
 /// Shows a prescription photo: a file on this phone, a URL, or `drive:{fileId}`
 /// (Google Drive, cached on the phone after the first view).
+///
+/// A thumbnail is decoded at about the size it's shown, not the camera's full size: a
+/// full 12 MP photo takes tens of MB of memory, which stutters lists and can close the
+/// app on a budget phone. Only the full-screen viewer passes [fullSize].
 class PhotoImage extends ConsumerWidget {
-  const PhotoImage(this.path, {super.key, this.fit = BoxFit.cover});
+  const PhotoImage(this.path, {super.key, this.fit = BoxFit.cover, this.fullSize = false});
   final String path;
   final BoxFit fit;
+  final bool fullSize;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -40,24 +46,41 @@ class PhotoImage extends ConsumerWidget {
     );
     final broken = placeholder(Icons.broken_image_outlined, 'Not on this phone');
 
-    final Widget image;
-    if (path.startsWith('drive:')) {
-      image = ref
-          .watch(drivePhotoFileProvider(path.substring(6)))
-          .when(
-            data: (f) => f == null
-                ? placeholder(Icons.cloud_off_outlined, 'Connect Drive')
-                : Image.file(f, fit: fit, errorBuilder: (_, _, _) => broken),
-            loading: () => placeholder(Icons.cloud_download_outlined),
-            error: (_, _) => placeholder(Icons.cloud_off_outlined, 'Offline'),
-          );
-    } else if (path.startsWith('http')) {
-      image = Image.network(path, fit: fit, errorBuilder: (_, _, _) => broken);
-    } else {
-      image = Image.file(File(path), fit: fit, errorBuilder: (_, _, _) => broken);
+    Widget build(int? decodeWidth) {
+      if (path.startsWith('drive:')) {
+        return ref
+            .watch(drivePhotoFileProvider(path.substring(6)))
+            .when(
+              data: (f) => f == null
+                  ? placeholder(Icons.cloud_off_outlined, 'Connect Drive')
+                  : Image.file(f, fit: fit, cacheWidth: decodeWidth, errorBuilder: (_, _, _) => broken),
+              loading: () => placeholder(Icons.cloud_download_outlined),
+              error: (_, _) => placeholder(Icons.cloud_off_outlined, 'Offline'),
+            );
+      }
+      if (path.startsWith('http')) {
+        return Image.network(path, fit: fit, cacheWidth: decodeWidth, errorBuilder: (_, _, _) => broken);
+      }
+      return Image.file(File(path), fit: fit, cacheWidth: decodeWidth, errorBuilder: (_, _, _) => broken);
     }
-    return Hero(tag: 'photo:$path', child: image);
+
+    if (fullSize) return Hero(tag: 'photo:$path', child: build(null));
+    return Hero(
+      tag: 'photo:$path',
+      child: LayoutBuilder(
+        builder: (context, box) => build(thumbnailDecodeWidth(box, MediaQuery.devicePixelRatioOf(context))),
+      ),
+    );
   }
+}
+
+/// The width to decode a thumbnail at, in pixels, for a [box] in logical pixels.
+/// Only the width can be set without stretching the photo, and a cover-fitted wide photo
+/// needs more width than the box, so it allows for up to 2:1; null if the box is unbounded.
+int? thumbnailDecodeWidth(BoxConstraints box, double pixelRatio) {
+  final sides = [box.maxWidth, box.maxHeight].where((v) => v.isFinite && v > 0);
+  if (sides.isEmpty) return null;
+  return (sides.reduce(math.max) * pixelRatio * 2).round();
 }
 
 void openPhotoViewer(BuildContext context, List<String> paths, int index) {
@@ -107,7 +130,7 @@ class _PhotoViewerState extends State<_PhotoViewer> {
               onPageChanged: (i) => setState(() => _at = i),
               itemBuilder: (_, i) => InteractiveViewer(
                 maxScale: 5,
-                child: Center(child: PhotoImage(widget.paths[i], fit: BoxFit.contain)),
+                child: Center(child: PhotoImage(widget.paths[i], fit: BoxFit.contain, fullSize: true)),
               ),
             ),
             SafeArea(

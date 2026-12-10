@@ -306,6 +306,46 @@ void main() {
       expect(find.text('Send “ready” message'), findsOneWidget);
     });
 
+    // M14: a second tap made before the screen shows the first would be refused by the rules.
+    testWidgets('a second status tap while the first is saving is ignored', (tester) async {
+      final c = await open(tester, '/bills/b2');
+      await tester.ensureVisible(find.text('Ordered'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Mark ready'));
+      await tester.tap(find.text('Ordered'));
+      await tester.pumpAndSettle();
+      expect((await stored(tester, c, 'b2')).status, OrderStatus.ready);
+      expect(find.textContaining('Couldn’t save'), findsNothing);
+    });
+
+    // M10: a delivered bill is the customer's bill; one stray tap mustn't undo that.
+    testWidgets('moving a delivered bill back asks first', (tester) async {
+      final c = await open(tester, '/bills/b3');
+      await tester.tap(find.text('Deliver'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Collect ₹1,500 and deliver'));
+      await tester.pumpAndSettle();
+      expect((await stored(tester, c, 'b3')).status, OrderStatus.delivered);
+
+      ScaffoldMessenger.of(tester.element(find.text('Ordered'))).removeCurrentSnackBar();
+      await tester.ensureVisible(find.text('Ordered'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Ordered'));
+      await tester.pumpAndSettle();
+      expect(find.text('Move back'), findsOneWidget);
+      await tester.tap(find.text('Cancel'));
+      await tester.pumpAndSettle();
+      expect((await stored(tester, c, 'b3')).status, OrderStatus.delivered, reason: 'Cancel leaves it delivered');
+
+      await tester.tap(find.text('In lab'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Move back'));
+      await tester.pumpAndSettle();
+      final b = await stored(tester, c, 'b3');
+      expect(b.status, OrderStatus.inLab);
+      expect(b.payments.last.amount, 1500, reason: 'its payments stay');
+    });
+
     testWidgets('the Bills tab lists delivered orders only', (tester) async {
       final router = await pumpOptiBook(tester);
       await tester.pumpAndSettle();

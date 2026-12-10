@@ -74,9 +74,10 @@ void _fireAndForget(Future<void> write, String what, {bool bills = false}) {
     // Home's totals are counted by the server, which knows of a change only once it
     // arrives: tell them to count again then (or after a few seconds offline, when
     // they are worked out from the phone's copy instead).
-    write.timeout(const Duration(seconds: 5)).then((_) {}, onError: (Object _) {}).whenComplete(
-      () => _billWrites.add(null),
-    );
+    write
+        .timeout(const Duration(seconds: 5))
+        .then((_) {}, onError: (Object _) {})
+        .whenComplete(() => _billWrites.add(null));
   }
 }
 
@@ -221,7 +222,11 @@ class _ShopStore {
       tx.update(ref, {
         field: number,
         'numberPending': false,
-        'keywords': billKeywords(data!['customerName'] as String? ?? '', data['customerMobile'] as String? ?? '', number),
+        'keywords': billKeywords(
+          data!['customerName'] as String? ?? '',
+          data['customerMobile'] as String? ?? '',
+          number,
+        ),
         ...audit,
       });
       return true;
@@ -249,8 +254,12 @@ class _ShopStore {
       try {
         // A transaction that outlives the timeout still numbers its record (the
         // counter and the number are written together), so no number is lost.
-        final ok = await _finalizeOne(d.reference, counter: counter, field: field, prefix: prefix)
-            .timeout(const Duration(seconds: 6));
+        final ok = await _finalizeOne(
+          d.reference,
+          counter: counter,
+          field: field,
+          prefix: prefix,
+        ).timeout(const Duration(seconds: 6));
         if (ok) fixed++;
       } catch (e) {
         Telemetry.log('Still offline ($e); temporary numbers kept for now');
@@ -290,23 +299,27 @@ class _ShopStore {
   /// and removed in the same batch (the rules check the copy is faithful).
   /// Pass the lead record last, so it is the last to go.
   void moveToTrash(List<DocumentSnapshot<Map<String, dynamic>>> docs, {required String groupId}) {
-    _batchedPairs([
-      for (final d in docs.where((d) => d.exists))
-        (b) {
-          final collection = d.reference.parent.id;
-          final label = trashLabel(collection, d.id, _read(d));
-          b.set(trash.doc(d.id), {
-            'collection': collection,
-            'data': d.data(),
-            'groupId': groupId,
-            'title': label.title,
-            'subtitle': label.subtitle,
-            'deletedAt': FieldValue.serverTimestamp(),
-            'deletedBy': session.uid,
-          });
-          b.delete(d.reference);
-        },
-    ], 'Moving to Trash', bills: docs.any((d) => d.reference.parent.id == 'bills'));
+    _batchedPairs(
+      [
+        for (final d in docs.where((d) => d.exists))
+          (b) {
+            final collection = d.reference.parent.id;
+            final label = trashLabel(collection, d.id, _read(d));
+            b.set(trash.doc(d.id), {
+              'collection': collection,
+              'data': d.data(),
+              'groupId': groupId,
+              'title': label.title,
+              'subtitle': label.subtitle,
+              'deletedAt': FieldValue.serverTimestamp(),
+              'deletedBy': session.uid,
+            });
+            b.delete(d.reference);
+          },
+      ],
+      'Moving to Trash',
+      bills: docs.any((d) => d.reference.parent.id == 'bills'),
+    );
   }
 
   void _batchedPairs(List<void Function(WriteBatch)> ops, String what, {bool bills = false}) =>
@@ -320,22 +333,26 @@ class _ShopStore {
         (a, b) =>
             (a.data()?['collection'] == 'customers' ? 0 : 1).compareTo(b.data()?['collection'] == 'customers' ? 0 : 1),
       );
-    _batchedPairs([
-      for (final e in ordered)
-        if (kTrashCollections.contains(e.data()?['collection']))
-          (b) {
-            final collection = e.data()!['collection'] as String;
-            final raw = (e.data()!['data'] as Map).cast<String, dynamic>();
-            final model = (fromFirestore(raw) as Map).cast<String, dynamic>();
-            b.set(col(collection).doc(e.id), {
-              ...raw,
-              'keywords': keywordsOf(collection, e.id, model),
-              'schema': kSchemaVersion,
-              ...audit,
-            });
-            b.delete(e.reference);
-          },
-    ], 'Restoring from Trash', bills: entries.any((e) => e.data()?['collection'] == 'bills'));
+    _batchedPairs(
+      [
+        for (final e in ordered)
+          if (kTrashCollections.contains(e.data()?['collection']))
+            (b) {
+              final collection = e.data()!['collection'] as String;
+              final raw = (e.data()!['data'] as Map).cast<String, dynamic>();
+              final model = (fromFirestore(raw) as Map).cast<String, dynamic>();
+              b.set(col(collection).doc(e.id), {
+                ...raw,
+                'keywords': keywordsOf(collection, e.id, model),
+                'schema': kSchemaVersion,
+                ...audit,
+              });
+              b.delete(e.reference);
+            },
+      ],
+      'Restoring from Trash',
+      bills: entries.any((e) => e.data()?['collection'] == 'bills'),
+    );
   }
 
   /// Adds keywords to up to [kUpgradeBatch] documents saved before schema 2.
@@ -390,7 +407,6 @@ Stream<List<T>> _union<T>(Stream<List<T>> a, Stream<List<T>> b, String Function(
   );
   return out.stream;
 }
-
 
 // ---------------------------------------------------------------------------
 
@@ -570,6 +586,21 @@ class FirestorePrescriptionRepository implements PrescriptionRepository {
   }
 
   @override
+  Future<bool> replacePhoto(String id, String from, String to) {
+    final ref = _col.doc(id);
+    // A transaction reads the server's latest copy, so nothing else is overwritten.
+    return _s.db.runTransaction((t) async {
+      final d = await t.get(ref);
+      final paths = [for (final p in (d.data()?['photoPaths'] as List?) ?? const []) '$p'];
+      final i = paths.indexOf(from);
+      if (!d.exists || i < 0) return false;
+      paths[i] = to;
+      t.update(ref, {'photoPaths': paths, ..._s.audit});
+      return true;
+    });
+  }
+
+  @override
   Future<void> delete(String id) async => _s.moveToTrash([await _col.doc(id).get()], groupId: id);
 
   @override
@@ -639,8 +670,12 @@ class FirestoreBillRepository implements BillRepository {
   final _pages = <OrderStatus?, PagedQuery>{};
   late final _duePages = PagedQuery(_owed.orderBy('date', descending: true));
   late final _searches = KeywordSearches<Bill>(
-    (token, limit) =>
-        _col.where('keywords', arrayContains: token).orderBy('date', descending: true).limit(limit).snapshots().map(_list),
+    (token, limit) => _col
+        .where('keywords', arrayContains: token)
+        .orderBy('date', descending: true)
+        .limit(limit)
+        .snapshots()
+        .map(_list),
     (b, query) => b.matches(query),
   );
 
@@ -906,7 +941,10 @@ class FirestoreSettingsRepository implements SettingsRepository {
 
   @override
   Future<void> savePriceList(List<PriceItem> items) async => _fireAndForget(
-    _s.shop.update({'priceList': [for (final i in items.take(kMaxPriceItems)) i.toMap()], ..._s.audit}),
+    _s.shop.update({
+      'priceList': [for (final i in items.take(kMaxPriceItems)) i.toMap()],
+      ..._s.audit,
+    }),
     'Price list',
   );
 }

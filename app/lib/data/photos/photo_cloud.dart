@@ -5,6 +5,7 @@ import 'package:google_sign_in/google_sign_in.dart';
 import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../../core/telemetry.dart';
 import '../auth/google.dart';
 
 /// Somewhere prescription photos live outside the phone.
@@ -14,6 +15,11 @@ abstract class PhotoCloud {
 
   /// Asks the user for permission (must be called from a button tap). Returns success.
   Future<bool> connect();
+
+  /// Why the last [connect] failed, in a few words for the message (null if the person
+  /// just closed the Google window). Also sent to Crashlytics, so a release build's
+  /// failure can be read in the console.
+  String? get connectProblem;
 
   /// Uploads a JPEG into the customer's own folder and returns its id.
   /// [customerId] identifies the folder (so renaming a customer reuses it);
@@ -29,12 +35,30 @@ abstract class PhotoCloud {
   Future<Uint8List> download(String fileId);
 
   /// Saves any file (e.g. a data export) into OptiBook/[folder] and returns its id.
-  Future<String> uploadFile(Uint8List bytes, String fileName, {required String mimeType, String folder = kDriveExportFolder});
+  Future<String> uploadFile(
+    Uint8List bytes,
+    String fileName, {
+    required String mimeType,
+    String folder = kDriveExportFolder,
+  });
 }
 
 /// Thrown when Drive access isn't granted (yet).
 class DriveNotConnected implements Exception {
   const DriveNotConnected();
+}
+
+/// Drive answered with an error status.
+class DriveHttpError extends http.ClientException {
+  DriveHttpError(this.status, this.body) : super('Drive error $status: $body');
+  final int status;
+  final String body;
+
+  /// The owner's Drive has no space left: nothing can upload until they free some.
+  bool get driveFull => body.contains('storageQuotaExceeded');
+
+  /// Too many requests for now: everything waits and tries again later.
+  bool get tooFast => status == 429 || body.contains('ateLimitExceeded');
 }
 
 /// Only files this app creates are visible to it; the owner's other Drive files stay private.
@@ -46,6 +70,7 @@ const kDriveRootFolder = 'OptiBook';
 const kDrivePhotoFolder = 'Prescriptions';
 const kDriveExportFolder = 'Exports';
 const _folderMime = 'application/vnd.google-apps.folder';
+
 /// Phone preferences holding this account's Drive folder ids (cleared on sign-out).
 const kDriveFolderPref = 'driveFolderId';
 const kDriveCustomerFoldersPref = 'driveCustomerFolders';
@@ -113,12 +138,24 @@ class GoogleDrivePhotoCloud implements PhotoCloud {
   }
 
   @override
+  String? connectProblem;
+
+  @override
   Future<bool> connect() async {
+    connectProblem = null;
     try {
       await ensureGoogleSignIn();
       await GoogleSignIn.instance.authorizationClient.authorizeScopes(const [driveFileScope]);
       return true;
-    } catch (_) {
+    } on GoogleSignInException catch (e, st) {
+      if (e.code == GoogleSignInExceptionCode.canceled) return false;
+      connectProblem = [e.code.name, ?e.description].join(': ');
+      Telemetry.error(e, st, reason: 'Drive connect failed');
+      return false;
+    } catch (e, st) {
+      final text = '$e';
+      connectProblem = text.length > 120 ? '${text.substring(0, 120)}…' : text;
+      Telemetry.error(e, st, reason: 'Drive connect failed');
       return false;
     }
   }
@@ -133,17 +170,19 @@ class GoogleDrivePhotoCloud implements PhotoCloud {
       res = await request({'Authorization': 'Bearer $token'});
     }
     if (res.statusCode >= 400) {
-      throw http.ClientException('Drive error ${res.statusCode}: ${res.body}');
+      throw DriveHttpError(res.statusCode, res.body);
     }
     return res;
   }
 
   Future<Map<String, dynamic>?> _findFolderWhere(String condition, String parent) async {
     final q = "mimeType = '$_folderMime' and trashed = false and '$parent' in parents and $condition";
-    final res = await _send((h) => _http.get(
-          Uri.parse(_api).replace(queryParameters: {'q': q, 'fields': 'files(id,name)', 'spaces': 'drive'}),
-          headers: h,
-        ));
+    final res = await _send(
+      (h) => _http.get(
+        Uri.parse(_api).replace(queryParameters: {'q': q, 'fields': 'files(id,name)', 'spaces': 'drive'}),
+        headers: h,
+      ),
+    );
     final files = (jsonDecode(res.body)['files'] as List?) ?? const [];
     return files.isEmpty ? null : (files.first as Map).cast<String, dynamic>();
   }
@@ -152,16 +191,18 @@ class GoogleDrivePhotoCloud implements PhotoCloud {
       (await _findFolderWhere("name = '${driveQueryValue(name)}'", parent))?['id'] as String?;
 
   Future<String> _createFolder(String name, String parent, {Map<String, String>? appProperties}) async {
-    final res = await _send((h) => _http.post(
-          Uri.parse('$_api?fields=id'),
-          headers: {...h, 'Content-Type': 'application/json'},
-          body: jsonEncode({
-            'name': name,
-            'mimeType': _folderMime,
-            'parents': [parent],
-            'appProperties': ?appProperties,
-          }),
-        ));
+    final res = await _send(
+      (h) => _http.post(
+        Uri.parse('$_api?fields=id'),
+        headers: {...h, 'Content-Type': 'application/json'},
+        body: jsonEncode({
+          'name': name,
+          'mimeType': _folderMime,
+          'parents': [parent],
+          'appProperties': ?appProperties,
+        }),
+      ),
+    );
     return jsonDecode(res.body)['id'] as String;
   }
 
@@ -184,11 +225,13 @@ class GoogleDrivePhotoCloud implements PhotoCloud {
     if (found != null) {
       id = found['id'] as String;
       if (found['name'] != folderName) {
-        await _send((h) => _http.patch(
-              Uri.parse('$_api/$id'),
-              headers: {...h, 'Content-Type': 'application/json'},
-              body: jsonEncode({'name': folderName}),
-            ));
+        await _send(
+          (h) => _http.patch(
+            Uri.parse('$_api/$id'),
+            headers: {...h, 'Content-Type': 'application/json'},
+            body: jsonEncode({'name': folderName}),
+          ),
+        );
       }
     } else {
       id = await _createFolder(folderName, parent, appProperties: {'customerId': customerId});
@@ -224,9 +267,9 @@ class GoogleDrivePhotoCloud implements PhotoCloud {
 
     try {
       return await attempt();
-    } on http.ClientException catch (e) {
+    } on DriveHttpError catch (e) {
       // A remembered folder may have been deleted from Drive: find/create them again once.
-      if (!e.message.contains('404')) rethrow;
+      if (e.status != 404) rethrow;
       _folderId = null;
       await prefs?.remove(kDriveFolderPref);
       await prefs?.remove(kDriveCustomerFoldersPref);
@@ -238,22 +281,32 @@ class GoogleDrivePhotoCloud implements PhotoCloud {
   Future<String> _post(Uint8List bytes, String fileName, String mimeType, String parent) async {
     final boundary = 'optibook${DateTime.now().microsecondsSinceEpoch}';
     final body = buildMultipartRelated(
-      metadata: {'name': fileName, 'parents': [parent], 'mimeType': mimeType},
+      metadata: {
+        'name': fileName,
+        'parents': [parent],
+        'mimeType': mimeType,
+      },
       bytes: bytes,
       boundary: boundary,
       contentType: mimeType,
     );
-    final res = await _send((h) => _http.post(
-          Uri.parse('$_uploadApi?uploadType=multipart&fields=id'),
-          headers: {...h, 'Content-Type': 'multipart/related; boundary=$boundary'},
-          body: body,
-        ));
+    final res = await _send(
+      (h) => _http.post(
+        Uri.parse('$_uploadApi?uploadType=multipart&fields=id'),
+        headers: {...h, 'Content-Type': 'multipart/related; boundary=$boundary'},
+        body: body,
+      ),
+    );
     return jsonDecode(res.body)['id'] as String;
   }
 
   @override
-  Future<String> uploadFile(Uint8List bytes, String fileName,
-      {required String mimeType, String folder = kDriveExportFolder}) async {
+  Future<String> uploadFile(
+    Uint8List bytes,
+    String fileName, {
+    required String mimeType,
+    String folder = kDriveExportFolder,
+  }) async {
     final root = await _rootFolder();
     final parent = await _findFolder(folder, root) ?? await _createFolder(folder, root);
     return _post(bytes, fileName, mimeType, parent);

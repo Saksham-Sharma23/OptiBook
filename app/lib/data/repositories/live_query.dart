@@ -89,10 +89,12 @@ Stream<List<T>> concatLatest<T>(List<Stream<List<T>>> parts, String Function(T) 
   out = StreamController<List<T>>(
     onListen: () {
       for (var i = 0; i < parts.length; i++) {
-        subs.add(parts[i].listen((v) {
-          latest[i] = v;
-          emit();
-        }, onError: out.addError));
+        subs.add(
+          parts[i].listen((v) {
+            latest[i] = v;
+            emit();
+          }, onError: out.addError),
+        );
       }
     },
     onCancel: () => Future.wait([for (final s in subs) s.cancel()]),

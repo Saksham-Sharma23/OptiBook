@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:typed_data';
 
 import 'package:flutter/services.dart' show MissingPluginException, PlatformException;
@@ -18,6 +19,7 @@ import '../../widgets/contact_actions.dart';
 import '../../widgets/power_grid.dart';
 import '../orders/orders_screen.dart' show orderDue;
 import 'bill_pdf.dart';
+import 'customer_messages.dart';
 import 'payment_dialog.dart';
 
 class BillDetailScreen extends ConsumerWidget {
@@ -35,9 +37,39 @@ class BillDetailScreen extends ConsumerWidget {
   }
 }
 
-class _BillDetail extends ConsumerWidget {
+class _BillDetail extends ConsumerStatefulWidget {
   const _BillDetail({required this.bill});
   final Bill bill;
+
+  @override
+  ConsumerState<_BillDetail> createState() => _BillDetailState();
+}
+
+class _BillDetailState extends ConsumerState<_BillDetail> {
+  Bill get bill => widget.bill;
+
+  /// The step being saved. Until the screen shows it, the status buttons do nothing:
+  /// a second tap would be made from the old copy, and the rules would refuse it.
+  OrderStatus? _moving;
+  Timer? _movingTimeout;
+
+  @override
+  void didUpdateWidget(covariant _BillDetail old) {
+    super.didUpdateWidget(old);
+    if (_moving != null && bill.status == _moving) _stopMoving();
+  }
+
+  @override
+  void dispose() {
+    _movingTimeout?.cancel();
+    super.dispose();
+  }
+
+  void _stopMoving() {
+    _movingTimeout?.cancel();
+    _movingTimeout = null;
+    _moving = null;
+  }
 
   /// The PDF of the order as stored now (this screen's copy may be a moment
   /// old, e.g. just after delivering), and the file name to give it.
@@ -141,9 +173,9 @@ class _BillDetail extends ConsumerWidget {
 
   /// Hands the order over: asks about the balance, then marks it delivered
   /// (dated today), which makes it the bill.
-  Future<void> _deliver(BuildContext context, WidgetRef ref) async {
+  Future<bool> _deliver(BuildContext context, WidgetRef ref) async {
     final choice = await showClaritySheet<({Payment? payment})>(context, (_) => _DeliverSheet(bill: bill));
-    if (choice == null || !context.mounted) return;
+    if (choice == null || !context.mounted) return false;
     final now = DateTime.now();
     final p = choice.payment;
     final next = bill.copyWith(
@@ -151,7 +183,8 @@ class _BillDetail extends ConsumerWidget {
       deliveryDate: () => DateTime(now.year, now.month, now.day),
       payments: p == null ? null : [...bill.payments, p],
     );
-    if (!await _update(context, ref, next) || !context.mounted) return;
+    if (!await _update(context, ref, next)) return false;
+    if (!context.mounted) return true;
     Motion.confirm();
     toast(
       context,
@@ -159,15 +192,46 @@ class _BillDetail extends ConsumerWidget {
       actionLabel: 'Share bill',
       onAction: () => _sharePdf(context, ref),
     );
+    return true;
   }
 
   Future<void> _setStatus(BuildContext context, WidgetRef ref, OrderStatus s) async {
-    if (s == bill.status) return;
-    if (s == OrderStatus.delivered) return _deliver(context, ref);
-    Motion.tick();
-    // No "let them know?" question here: while the order is Ready, a button
-    // under the status track sends the message when the shop wants to.
-    await _update(context, ref, bill.copyWith(status: s));
+    if (s == bill.status || _moving != null) return;
+    final from = bill;
+    setState(() => _moving = s);
+    // A delivered bill is the customer's bill: one stray tap mustn't make it an order again.
+    if (from.status == OrderStatus.delivered) {
+      final ok = await confirm(
+        context,
+        title: 'Move ${from.billNo} back to ${s.label}?',
+        message: 'It was delivered. Moving it back makes it an order again. Its payments stay as they are.',
+        action: 'Move back',
+      );
+      if (!mounted) return;
+      if (!ok || !context.mounted) {
+        setState(_stopMoving);
+        return;
+      }
+    }
+    final bool saved;
+    if (s == OrderStatus.delivered) {
+      saved = await _deliver(context, ref);
+    } else {
+      Motion.tick();
+      // No "let them know?" question here: while the order is Ready, a button
+      // under the status track sends the message when the shop wants to.
+      saved = await _update(context, ref, from.copyWith(status: s));
+    }
+    if (!mounted) return;
+    if (!saved || bill.status == s) {
+      setState(_stopMoving);
+    } else {
+      // The phone's copy normally shows the change within a moment; never stay stuck.
+      _movingTimeout?.cancel();
+      _movingTimeout = Timer(const Duration(seconds: 3), () {
+        if (mounted) setState(_stopMoving);
+      });
+    }
   }
 
   Future<void> _whatsAppReady(BuildContext context, WidgetRef ref) => sendReadyMessage(context, ref, bill);
@@ -178,7 +242,7 @@ class _BillDetail extends ConsumerWidget {
     await openWhatsApp(
       context,
       bill.customerMobile,
-      'Hello ${bill.customerName}, a gentle reminder from ${shop.name}: ${money(bill.balance)} is pending on bill ${bill.billNo}. Thank you!',
+      paymentReminder(bill, shop, ref.read(reminderStyleProvider), ref.read(reminderCustomProvider)),
     );
   }
 
@@ -199,7 +263,7 @@ class _BillDetail extends ConsumerWidget {
   }
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  Widget build(BuildContext context) {
     final c = Clarity.of(context);
     final dark = Theme.of(context).brightness == Brightness.dark;
     final b = bill;
@@ -1078,15 +1142,15 @@ class _DeliverSheetState extends State<_DeliverSheet> {
   }
 }
 
-/// Tells the customer on WhatsApp that their order is ready, with any balance.
-/// Sent from the order's page and from its card on the Orders tab.
+/// Tells the customer on WhatsApp that their order is ready, with any balance
+/// (wording in customer_messages.dart). Sent from the order's page and from its
+/// card on the Orders tab.
 Future<void> sendReadyMessage(BuildContext context, WidgetRef ref, Bill bill) async {
   final shop = ref.loaded(settingsProvider) ?? await ref.read(settingsRepositoryProvider).get();
   if (!context.mounted) return;
   await openWhatsApp(
     context,
     bill.customerMobile,
-    'Hello ${bill.customerName}, your order (${bill.billNo}) is ready for pick-up at ${shop.name}.'
-    '${bill.hasDue ? ' Balance amount: ${money(bill.balance)}.' : ''} Thank you!',
+    readyMessage(bill, shop, ref.read(readyStyleProvider), ref.read(readyCustomProvider)),
   );
 }

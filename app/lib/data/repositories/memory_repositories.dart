@@ -206,6 +206,15 @@ class MemoryPrescriptionRepository implements PrescriptionRepository {
   }
 
   @override
+  Future<bool> replacePhoto(String id, String from, String to) async {
+    final rx = db.prescriptions[id];
+    final i = rx?.photoPaths.indexOf(from) ?? -1;
+    if (rx == null || i < 0) return false;
+    db.prescriptions.put(rx.copyWith(photoPaths: [...rx.photoPaths]..[i] = to));
+    return true;
+  }
+
+  @override
   Future<void> delete(String id) async {
     final rx = db.prescriptions[id];
     if (rx == null) return;

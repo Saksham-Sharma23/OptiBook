@@ -25,9 +25,6 @@ class AppConfig {
   /// Empty: the SDK makes a random one per install and prints it to logcat.
   static const appCheckDebugToken = String.fromEnvironment('APP_CHECK_DEBUG_TOKEN');
 
-  /// Lock again after the app has been in the background this long.
-  static const appLockTimeout = Duration(minutes: 1);
-
   /// Email/password accounts: at least this many characters, with a letter and a digit.
   /// Mirrors the password policy set in the Firebase console (see app/SETUP.md).
   static const minPasswordLength = 8;

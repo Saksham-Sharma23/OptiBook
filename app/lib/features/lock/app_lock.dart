@@ -4,17 +4,36 @@ import 'package:local_auth/local_auth.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../core/clarity.dart';
-import '../../core/config.dart';
 import '../../core/motion.dart';
 import '../../data/prefs.dart';
 import '../../data/providers.dart' show settingsProvider;
 
 const _kLockKey = 'appLockEnabled';
+const _kLockMinutesKey = 'appLockMinutes';
+
+/// The choices for how long the app may be away before it asks again.
+const kAppLockMinutes = [1, 5, 15];
 
 class AppLockState {
-  const AppLockState({required this.enabled, required this.locked});
+  const AppLockState({required this.enabled, required this.locked, this.covered = false, this.minutes = 1});
   final bool enabled;
   final bool locked;
+
+  /// Off screen with the lock on: the lock screen is drawn over the app, so neither the
+  /// app switcher nor the moment of coming back shows customer records. Lifted on return
+  /// if the app was away for less than [minutes].
+  final bool covered;
+  final int minutes;
+
+  /// Whether the lock screen is drawn.
+  bool get shown => locked || covered;
+
+  AppLockState copyWith({bool? enabled, bool? locked, bool? covered, int? minutes}) => AppLockState(
+    enabled: enabled ?? this.enabled,
+    locked: locked ?? this.locked,
+    covered: covered ?? this.covered,
+    minutes: minutes ?? this.minutes,
+  );
 }
 
 final appLockProvider = NotifierProvider<AppLockController, AppLockState>(AppLockController.new);
@@ -27,8 +46,20 @@ class AppLockController extends Notifier<AppLockState> {
 
   @override
   AppLockState build() {
-    final enabled = ref.watch(prefsProvider)?.getBool(_kLockKey) ?? false;
-    return AppLockState(enabled: enabled, locked: enabled);
+    final prefs = ref.watch(prefsProvider);
+    final enabled = prefs?.getBool(_kLockKey) ?? false;
+    final minutes = prefs?.getInt(_kLockMinutesKey);
+    return AppLockState(
+      enabled: enabled,
+      locked: enabled,
+      minutes: kAppLockMinutes.contains(minutes) ? minutes! : kAppLockMinutes.first,
+    );
+  }
+
+  Future<void> setMinutes(int minutes) async {
+    if (!kAppLockMinutes.contains(minutes)) return;
+    await ref.read(prefsProvider)?.setInt(_kLockMinutesKey, minutes);
+    state = state.copyWith(minutes: minutes);
   }
 
   Future<bool> deviceSupportsLock() async {
@@ -46,24 +77,30 @@ class AppLockController extends Notifier<AppLockState> {
       if (!await _authenticate('Confirm to turn on app lock')) return false;
     }
     await ref.read(prefsProvider)?.setBool(_kLockKey, on);
-    state = AppLockState(enabled: on, locked: false);
+    state = state.copyWith(enabled: on, locked: false, covered: false);
     return true;
   }
 
   Future<void> unlock() async {
     if (await _authenticate('Unlock OptiBook')) {
       Motion.confirm();
-      state = AppLockState(enabled: state.enabled, locked: false);
+      state = state.copyWith(locked: false, covered: false);
     }
   }
 
-  void onPaused() => _backgroundedAt = DateTime.now();
+  /// The app has left the screen (another app, home, or the screen turned off).
+  void onHidden() {
+    _backgroundedAt ??= DateTime.now();
+    if (state.enabled && !state.covered) state = state.copyWith(covered: true);
+  }
 
   void onResumed() {
     final since = _backgroundedAt;
     _backgroundedAt = null;
-    if (state.enabled && !_prompting && since != null && DateTime.now().difference(since) >= AppConfig.appLockTimeout) {
-      state = AppLockState(enabled: true, locked: true);
+    // The phone's own PIN screen (while unlocking) also takes the app off screen: not "away".
+    final away = !_prompting && since != null && DateTime.now().difference(since) >= Duration(minutes: state.minutes);
+    if (state.covered || (state.enabled && away)) {
+      state = state.copyWith(locked: state.locked || (state.enabled && away), covered: false);
     }
   }
 
@@ -81,7 +118,7 @@ class AppLockController extends Notifier<AppLockState> {
   }
 }
 
-/// Wraps the whole app; covers it with the lock screen when locked.
+/// Wraps the whole app; covers it with the lock screen when locked or off screen.
 class AppLockGate extends ConsumerStatefulWidget {
   const AppLockGate({super.key, required this.child});
   final Widget child;
@@ -110,7 +147,7 @@ class _AppLockGateState extends ConsumerState<AppLockGate> with WidgetsBindingOb
   @override
   void didChangeAppLifecycleState(AppLifecycleState s) {
     final lock = ref.read(appLockProvider.notifier);
-    if (s == AppLifecycleState.paused) lock.onPaused();
+    if (s == AppLifecycleState.hidden || s == AppLifecycleState.paused) lock.onHidden();
     if (s == AppLifecycleState.resumed) {
       lock.onResumed();
       if (ref.read(appLockProvider).locked) lock.unlock();
@@ -119,18 +156,17 @@ class _AppLockGateState extends ConsumerState<AppLockGate> with WidgetsBindingOb
 
   @override
   Widget build(BuildContext context) {
-    final locked = ref.watch(appLockProvider).locked;
+    final shown = ref.watch(appLockProvider.select((l) => l.shown));
     return Stack(
       children: [
         // Keep the app alive underneath, but hidden and unreachable.
         ExcludeSemantics(
-          excluding: locked,
-          child: IgnorePointer(ignoring: locked, child: widget.child),
+          excluding: shown,
+          child: IgnorePointer(ignoring: shown, child: widget.child),
         ),
-        AnimatedSwitcher(
-          duration: Motion.medium,
-          child: locked ? const _LockScreen(key: ValueKey('lock')) : const SizedBox.shrink(),
-        ),
+        // No fade either way: fading in would show the records for a moment, and fading
+        // out would flash dark every time the shop comes back from WhatsApp.
+        if (shown) const _LockScreen(),
       ],
     );
   }
@@ -139,7 +175,7 @@ class _AppLockGateState extends ConsumerState<AppLockGate> with WidgetsBindingOb
 /// Shown over the app while it is locked: always dark, the shop's name, and a
 /// big fingerprint button. The phone's own prompt also offers its PIN.
 class _LockScreen extends ConsumerWidget {
-  const _LockScreen({super.key});
+  const _LockScreen();
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {

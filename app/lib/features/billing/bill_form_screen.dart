@@ -282,7 +282,10 @@ class _BillFormScreenState extends ConsumerState<BillFormScreen> {
       controller: _amount,
       keyboardType: const TextInputType.numberWithOptions(decimal: true),
       textInputAction: TextInputAction.done,
-      inputFormatters: [FilteringTextInputFormatter.allow(RegExp(r'^\d*\.?\d{0,2}')), LengthLimitingTextInputFormatter(11)],
+      inputFormatters: [
+        FilteringTextInputFormatter.allow(RegExp(r'^\d*\.?\d{0,2}')),
+        LengthLimitingTextInputFormatter(11),
+      ],
       style: inter(16, cl.ink, weight: FontWeight.w600).copyWith(fontFeatures: clarityTabular),
       onChanged: (_) => setState(() {}),
       decoration: InputDecoration(

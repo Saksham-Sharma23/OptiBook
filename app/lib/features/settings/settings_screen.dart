@@ -119,7 +119,9 @@ class SettingsScreen extends ConsumerWidget {
           children: [
             ClaritySwitchRow(
               title: 'App lock',
-              subtitle: 'Fingerprint or phone PIN after 1 minute away',
+              subtitle: lock.minutes == 1
+                  ? 'Fingerprint or phone PIN after 1 minute away'
+                  : 'Fingerprint or phone PIN after ${lock.minutes} minutes away',
               value: lock.enabled,
               onChanged: (on) async {
                 final ok = await ref.read(appLockProvider.notifier).setEnabled(on);
@@ -128,6 +130,23 @@ class SettingsScreen extends ConsumerWidget {
                 }
               },
             ),
+            if (lock.enabled)
+              Padding(
+                padding: const EdgeInsets.fromLTRB(16, 12, 16, 14),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text('Ask again after', style: inter(14, c.secondary, weight: FontWeight.w500)),
+                    const SizedBox(height: 8),
+                    ClaritySegmented<int>(
+                      values: kAppLockMinutes,
+                      selected: lock.minutes,
+                      label: (m) => '$m min',
+                      onChanged: (m) => ref.read(appLockProvider.notifier).setMinutes(m),
+                    ),
+                  ],
+                ),
+              ),
             ClaritySwitchRow(
               title: 'Hide in recent apps',
               subtitle: 'Also blocks screenshots',
@@ -139,6 +158,12 @@ class SettingsScreen extends ConsumerWidget {
         const ClaritySectionLabel('Tools', top: 22),
         ClarityGroup(
           children: [
+            ClarityRow(
+              title: 'Customer messages',
+              subtitle: 'How “order ready” and payment reminders sound on WhatsApp',
+              chevron: true,
+              onTap: () => context.push('/settings/messages'),
+            ),
             ClarityRow(
               title: 'Power calculator',
               subtitle: 'Transposition and reading power',
@@ -222,9 +247,12 @@ class _DriveRow extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final c = Clarity.of(context);
     final sync = ref.watch(photoSyncProvider);
-    final waiting = sync.pending == 0
-        ? 'All photos backed up'
-        : '${sync.pending} photo${sync.pending == 1 ? '' : 's'} waiting';
+    String photos(int n) => '$n photo${n == 1 ? '' : 's'}';
+    final waiting = [
+      if (sync.pending > 0) '${photos(sync.pending)} waiting',
+      if (sync.failed > 0) '${photos(sync.failed)} couldn’t upload, tap to try again',
+      if (sync.pending == 0 && sync.failed == 0) 'All photos backed up',
+    ].join(' · ');
     final connected = sync.connected == true;
     return ClarityRow(
       leading: IconTile(
@@ -236,14 +264,21 @@ class _DriveRow extends ConsumerWidget {
       subtitle: sync.busy
           ? 'Uploading…'
           : connected
-          ? '$waiting · OptiBook/Prescriptions'
-          : 'Connect to back up prescription photos${sync.pending > 0 ? ' · $waiting' : ''}',
+          ? (sync.lastError ?? (sync.failed > 0 ? waiting : '$waiting · OptiBook/Prescriptions'))
+          : 'Connect to back up prescription photos${sync.pending + sync.failed > 0 ? ' · $waiting' : ''}',
       trailing: connected ? null : Text('Connect', style: inter(15, c.accentText, weight: FontWeight.w600)),
       onTap: connected
-          ? () => ref.read(photoSyncProvider.notifier).run()
+          ? () => ref.read(photoSyncProvider.notifier).retryFailed()
           : () async {
               final ok = await ref.read(photoSyncProvider.notifier).connect();
-              if (!ok && context.mounted) toast(context, 'Google Drive wasn’t connected. You can try again any time.');
+              if (ok || !context.mounted) return;
+              final problem = ref.read(photoCloudProvider).connectProblem;
+              toast(
+                context,
+                problem == null
+                    ? 'Google Drive wasn’t connected. You can try again any time.'
+                    : 'Google Drive couldn’t connect ($problem). Please try again, or tell your app support.',
+              );
             },
     );
   }

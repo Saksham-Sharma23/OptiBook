@@ -99,6 +99,12 @@ abstract class PrescriptionRepository {
   /// permanent one as soon as the server has the record.
   Future<Prescription> save(Prescription rx);
 
+  /// Swaps one photo entry, [from] → [to] (a photo on this phone → its Drive copy),
+  /// leaving everything else as stored: an edit made meanwhile, here or on another
+  /// phone, is kept. False if the prescription is gone or no longer has [from].
+  /// Needs the server (the upload that comes first does too); throws when offline.
+  Future<bool> replacePhoto(String id, String from, String to);
+
   /// Moves the prescription to the Trash.
   Future<void> delete(String id);
 

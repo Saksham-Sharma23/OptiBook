@@ -8,7 +8,7 @@ import 'package:path_provider/path_provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'photos/photo_cloud.dart' show kDriveCustomerFoldersPref, kDriveFolderPref;
-import 'photos/photo_sync.dart' show kPendingUploadsPref;
+import 'photos/photo_sync.dart' show kFailedUploadsPref, kPendingUploadsPref, kUploadedPhotosPref;
 import 'prefs.dart';
 import 'session.dart';
 import 'sync_status.dart';
@@ -16,7 +16,14 @@ import '../core/telemetry.dart';
 
 /// Preferences that belong to the signed-in shop. Device settings (app lock,
 /// hide in recent apps) are kept on sign-out.
-const kShopScopedPrefs = [kPendingUploadsPref, kDriveFolderPref, kDriveCustomerFoldersPref, kCachedShopPref];
+const kShopScopedPrefs = [
+  kPendingUploadsPref,
+  kFailedUploadsPref,
+  kUploadedPhotosPref,
+  kDriveFolderPref,
+  kDriveCustomerFoldersPref,
+  kCachedShopPref,
+];
 
 /// Folders under the app's storage that hold shop photos.
 const _photoFolders = ['rx_photos', 'drive_photos'];

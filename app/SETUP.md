@@ -73,6 +73,21 @@ firebase deploy --only firestore --project optibook-prod
 2. **Wrong account or shop.** The rules need the caller to be a member of the shop (`member(shopId)`). Signing in with a different account, or a stale shop on the phone, gives the same message. Signing out and in again fixes a stale shop.
 3. **A value out of range.** The forms enforce the same limits as the rules, so this is rare. Compare the saved document with the matching `...Ok(d)` function in `firebase/firestore.rules`.
 
+### Google Drive won't connect (release APK only, dev works)
+
+Photos go to the owner's own Drive through Google sign-in with the `drive.file` scope (`lib/data/photos/photo_cloud.dart`). Dev and prod are separate Google Cloud projects, so **everything Drive needs must be set up in each project**.
+
+- *Seen 10 Dec 2026:* the GitHub release APK (v1.0.1) couldn't connect Drive. Its signature was checked and is right: SHA-1 `9a4b8ed7…af185`, the same as the Android OAuth client in the prod `google-services.json`. So the cause was the prod Cloud project, not the build.
+- Since 10 Dec the message after a failed Connect names the reason, for example `(providerConfigurationError: …)`. It also goes to [Crashlytics (prod)](https://console.firebase.google.com/project/optibook-prod/crashlytics) as "Drive connect failed".
+
+Check, for **optibook-prod**:
+1. **Google Drive API is enabled:** [APIs → Google Drive API (prod)](https://console.cloud.google.com/apis/library/drive.googleapis.com?project=optibook-prod) → **Enable**. Without it, Connect may succeed but every upload fails ("Upload paused") with `Drive error 403 … accessNotConfigured`.
+2. **The OAuth consent screen lets you in:** [Google Auth Platform → Audience (prod)](https://console.cloud.google.com/auth/audience?project=optibook-prod). If the status is **Testing**, only listed test users can connect; anyone else gets Google's "Access blocked" page. Add the shop owners' Gmail addresses as test users, or click **Publish app**. `drive.file` is a non-sensitive scope, so publishing needs no Google review.
+3. **The scope is listed:** [Data access (prod)](https://console.cloud.google.com/auth/scopes?project=optibook-prod) → *Add or remove scopes* → `.../auth/drive.file`.
+4. **The Android OAuth client matches the APK:** `apksigner verify --print-certs OptiBook-vX.apk` gives the SHA-1. It must be on the prod Firebase Android app (Project settings → Your apps).
+
+Compare with the dev project, where Drive works: [Audience (dev)](https://console.cloud.google.com/auth/audience?project=optibook-4fe9f), [Drive API (dev)](https://console.cloud.google.com/apis/library/drive.googleapis.com?project=optibook-4fe9f).
+
 **Reading the phone's log** (phone on wireless debugging, same Wi-Fi):
 ```powershell
 adb connect <ip:port>

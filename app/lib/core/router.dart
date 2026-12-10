@@ -27,6 +27,7 @@ import '../features/prescriptions/prescription_detail_screen.dart';
 import '../features/prescriptions/prescription_form_screen.dart';
 import '../features/prescriptions/prescriptions_screen.dart';
 import '../features/pricelist/price_list_screen.dart';
+import '../features/settings/customer_messages_screen.dart';
 import '../features/settings/delete_shop_screen.dart';
 import '../features/settings/settings_screen.dart';
 import '../features/settings/shop_profile_screen.dart';
@@ -118,6 +119,7 @@ final routerProvider = Provider<GoRouter>((ref) {
       _page('/about', (_) => const AboutScreen()),
       _page('/settings/shop', (_) => const ShopProfileScreen()),
       _page('/settings/trash', (_) => const TrashScreen()),
+      _page('/settings/messages', (_) => const CustomerMessagesScreen()),
       _page('/settings/delete-shop', (_) => const DeleteShopScreen()),
     ],
   );
