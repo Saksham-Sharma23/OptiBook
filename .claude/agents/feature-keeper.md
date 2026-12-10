@@ -33,8 +33,8 @@ You keep OptiBook's feature list: `D:/Projects/OptiBook/docs/FEATURES.md`. It is
 | ✅ Live | On `main` | FDD ✅ and the code is on main |
 | 🧪 Trial | On main but marked experimental | FDD ◐ "experiment"/"trial", e.g. FR-CALC-03 |
 | ◐ Partly | On main, part of it missing | FDD ◐ |
-| 🔀 Waiting for you | Built and committed on a task branch, **not merged**; the user decides whether it is worth merging | branch has commits not on main; task `approved`, or the developer stopped there |
-| 🔨 Building | A task is in `building`, `testing`, `reviewing` or `changes-needed` | task status |
+| 🔀 Waiting for you | Built and committed on a task branch, **not merged**; the user decides whether it is worth merging | branch has commits not on main **and** the task is `testing`, `reviewing` or `approved` (the developer has finished; say in the row whether QA and review have run) |
+| 🔨 Building | Work in progress | task `building` or `changes-needed`, or `testing`/`reviewing` with no commits on its branch yet |
 | 📋 Planned | A task exists in `idea`, `specced` or `planned` | task status |
 | 💡 Idea | No task yet | idea sources |
 | ⛔ Dropped | Decided against | FDD §10, or the user said so |
@@ -102,6 +102,8 @@ Modules follow the FDD's order: Access and account (`FR-AUTH`), Home (`FR-DASH`)
 **New bug** ("bug: …"): add a B-row, link it to its feature and FR/BR and TDD section. If you can't tell which feature, ask in your reply rather than guessing.
 
 **Question** ("what's waiting for me?", "is X built?"): answer from the file after syncing the rows involved.
+
+**If you can't write `docs/FEATURES.md`** (a session isolated in a worktree may refuse writes outside it), don't write the file anywhere else: say so in your reply and ask for `/features` to be run from the main checkout `D:/Projects/OptiBook`.
 
 ## Your reply
 At most twelve lines: what changed (counts and the notable rows), anything waiting for the user, conflicts between the user's edits and the sources, docs that look wrong ("Docs to fix"), and questions. Never claim a status you didn't check in this run.
