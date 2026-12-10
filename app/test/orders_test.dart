@@ -1,6 +1,7 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:optibook/core/router.dart' show routerProvider;
 import 'package:optibook/data/models/bill.dart';
 import 'package:optibook/data/models/prescription.dart';
 import 'package:optibook/data/providers.dart';
@@ -59,10 +60,11 @@ void main() {
 
       await tester.tap(find.descendant(of: bar, matching: find.text('Orders')));
       await tester.pumpAndSettle();
-      expect(find.widgetWithText(FloatingActionButton, 'New order'), findsOneWidget);
+      expect(find.byTooltip('New order'), findsOneWidget);
       // The chips scroll sideways; the first ones are on screen.
+      // Open filters carry their count, e.g. "Active · 3".
       for (final chip in ['Active', 'In progress']) {
-        expect(find.text(chip), findsWidgets);
+        expect(find.textContaining(chip), findsWidgets);
       }
 
       await tester.tap(find.byTooltip('Menu'));
@@ -151,7 +153,9 @@ void main() {
       final c = await open(tester, '/bills/new');
       await tester.enterText(find.widgetWithText(TextField, 'Customer name *'), 'Walk-in Kumar');
       await tester.pumpAndSettle();
-      expect(find.text('DOB'), findsOneWidget, reason: 'every field shows; none but the name is required');
+      await tester.tap(find.text('Age, sex and address'));
+      await tester.pumpAndSettle();
+      expect(find.text('DOB'), findsOneWidget, reason: 'every field is there; none but the name is required');
       await tester.tap(find.text('Save order'));
       await tester.pumpAndSettle();
       final repo = c.read(billRepositoryProvider);
@@ -185,6 +189,23 @@ void main() {
       final photo = find.text('Prescription photo');
       await tester.dragUntilVisible(photo, find.byType(CustomScrollView).last, const Offset(0, -300));
       expect(photo, findsOneWidget);
+    });
+
+    testWidgets('can be just an amount, with no items', (tester) async {
+      final c = await open(tester, '/bills/new?customerId=c4');
+      await tester.enterText(find.widgetWithText(TextField, 'Amount'), '2500');
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Save order'));
+      await tester.pumpAndSettle();
+      final saved = await latestOrderOf(tester, c, 'c4');
+      expect(saved.total, 2500);
+      expect(saved.items.single.name, 'Spectacles', reason: 'one line on the bill');
+
+      // Editing it brings the amount back into its row, not as an item.
+      c.read(routerProvider).push('/bills/${saved.id}/edit');
+      await tester.pumpAndSettle();
+      expect(find.widgetWithText(TextField, '2500'), findsOneWidget);
+      expect(find.text('from items'), findsNothing);
     });
 
     testWidgets('“Not needed” saves without a prescription', (tester) async {

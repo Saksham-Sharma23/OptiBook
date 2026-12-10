@@ -85,7 +85,7 @@ void main() {
   testWidgets('Demo mode shows a sample-data banner', (tester) async {
     await pumpOptiBook(tester);
     await tester.pumpAndSettle();
-    expect(find.text('Sample data. Nothing you add is kept.'), findsOneWidget);
+    expect(find.bySemanticsLabel(RegExp('^Sample data. Nothing you add is kept')), findsOneWidget);
   });
 
   testWidgets('The sync chip appears only while changes wait', (tester) async {

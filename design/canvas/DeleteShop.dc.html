@@ -1,0 +1,52 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Delete shop</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&amp;display=swap" rel="stylesheet">
+<style>
+body{margin:0;font-family:Inter,system-ui,sans-serif;-webkit-font-smoothing:antialiased;color:#111114}
+*{box-sizing:border-box}
+a{color:#1E4FD8;text-decoration:none}a:hover{color:#163DAA}
+button{font:inherit;cursor:pointer}
+input{font:inherit;color:#111114;border:0;outline:0;background:transparent;width:100%;padding:0}
+input::placeholder{color:#8A8A92}
+</style>
+</helmet>
+<div style="width:390px;height:844px;background:#F5F5F2;display:flex;flex-direction:column;padding:16px 20px 28px">
+  <div style="height:44px;display:flex;align-items:center">
+    <a href="Settings.dc.html" style="display:flex;align-items:center;gap:6px;height:44px;margin-left:-6px;font-size:16px;font-weight:500"><svg width="11" height="18" viewBox="0 0 12 20" fill="none" stroke="#1E4FD8" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 2L2 10l8 8"/></svg>Settings</a>
+  </div>
+  <div style="width:56px;height:56px;border-radius:18px;background:#FCEAE7;display:flex;align-items:center;justify-content:center;margin-top:10px"><svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="#C4321F" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 11v5M14 11v5"/></svg></div>
+  <h1 style="margin:16px 0 0;font-size:28px;font-weight:700;letter-spacing:-0.8px">Delete Drishti Opticals?</h1>
+  <p style="margin:8px 0 0;font-size:16px;line-height:1.45;color:#5E5E66">This can't be undone. Everything below is erased from every phone.</p>
+
+  <div style="margin-top:20px;background:#FFFFFF;border-radius:18px;padding:6px 16px">
+    <div style="display:flex;gap:12px;padding:10px 0;font-size:15px;line-height:1.4"><span style="width:6px;height:6px;border-radius:3px;background:#C4321F;margin-top:8px;flex:none"></span>5 customers, with their prescriptions and bills</div>
+    <div style="display:flex;gap:12px;padding:10px 0;font-size:15px;line-height:1.4"><span style="width:6px;height:6px;border-radius:3px;background:#C4321F;margin-top:8px;flex:none"></span>Everything in Trash, and staff access</div>
+    <div style="display:flex;gap:12px;padding:10px 0;font-size:15px;line-height:1.4"><span style="width:6px;height:6px;border-radius:3px;background:#C4321F;margin-top:8px;flex:none"></span>Your OptiBook account, owner@drishti.in</div>
+  </div>
+  <p style="margin:10px 4px 0;font-size:13px;line-height:1.45;color:#5E5E66">Rx photos stay in your Google Drive, in the OptiBook folder.</p>
+
+  <button style="margin-top:18px;height:52px;border:0;border-radius:16px;background:#FFFFFF;color:#111114;font-size:16px;font-weight:600;box-shadow:inset 0 0 0 1px rgba(17,17,20,.08)">Export my data first</button>
+
+  <div style="flex:1"></div>
+  <label style="display:block;background:#FFFFFF;border-radius:16px;padding:11px 16px">
+    <span style="display:block;font-size:12px;font-weight:600;color:#5E5E66">Type the shop name to confirm</span>
+    <input placeholder="Drishti Opticals" style="font-size:17px;margin-top:2px">
+  </label>
+  <button disabled style="margin-top:12px;height:56px;border:0;border-radius:16px;background:#F1D6D1;color:#8E2A1B;font-size:17px;font-weight:600;cursor:not-allowed">Delete shop and account</button>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":390,"height":844}}'>
+class Component extends DCLogic {
+  renderVals() { return {}; }
+}
+</script>
+</body>
+</html>

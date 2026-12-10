@@ -6,7 +6,9 @@ import 'package:material_ui/material_ui.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:share_plus/share_plus.dart';
 
+import '../../core/clarity.dart';
 import '../../core/theme.dart';
+import '../../widgets/clarity_page.dart';
 import '../../data/export/shop_export.dart';
 import '../../data/photos/photo_cloud.dart';
 import '../../data/photos/photo_sync.dart';
@@ -40,10 +42,15 @@ Future<void> exportData(BuildContext context, WidgetRef ref) async {
   final choice = await showModalBottomSheet<String>(
     context: context,
     builder: (ctx) {
-      final t = ctx.tokens;
-      Widget option(String value, IconData icon, String title, String subtitle) => GroupRow(
-        leading: Icon(icon, color: t.textSecondary),
+      final c = Clarity.of(ctx);
+      Widget option(String value, IconData icon, String title, String subtitle) => ClarityRow(
+        leading: IconTile(
+          icon: Icon(icon, color: c.accentText, size: 20),
+          color: c.accentSoft,
+          size: 36,
+        ),
         title: title,
+        titleWeight: FontWeight.w500,
         subtitle: subtitle,
         chevron: true,
         onTap: () => Navigator.pop(ctx, value),
@@ -55,14 +62,13 @@ Future<void> exportData(BuildContext context, WidgetRef ref) async {
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              Text('Export data', style: ctx.text.titleLarge),
-              const SizedBox(height: Space.xs),
-              Text(
-                'All customers, prescriptions, bills, items and payments, in an Excel file.',
-                style: ctx.text.bodyMedium,
+              const SheetTitle(
+                'Export data',
+                subtitle: 'All customers, prescriptions, bills, items and payments, in an Excel file.',
               ),
-              const SizedBox(height: Space.lg),
-              Group(
+              const SizedBox(height: 16),
+              ClarityGroup(
+                indent: 66,
                 children: [
                   option(
                     'share',
@@ -93,18 +99,7 @@ Future<void> exportData(BuildContext context, WidgetRef ref) async {
     showDialog<void>(
       context: context,
       barrierDismissible: false,
-      builder: (ctx) => PopScope(
-        canPop: false,
-        child: AlertDialog(
-          content: Row(
-            children: [
-              const SizedBox(width: 22, height: 22, child: CircularProgressIndicator(strokeWidth: 2)),
-              const SizedBox(width: Space.lg),
-              Expanded(child: Text(choice == 'drive' ? 'Saving to Google Drive…' : 'Preparing the file…')),
-            ],
-          ),
-        ),
-      ),
+      builder: (ctx) => ProgressDialog(choice == 'drive' ? 'Saving to Google Drive…' : 'Preparing the file…'),
     ),
   );
   void done() {

@@ -1,13 +1,16 @@
+import 'package:flutter/services.dart' show SystemUiOverlayStyle;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../core/clarity.dart';
 import '../../core/config.dart';
 import '../../core/motion.dart';
-import '../../core/theme.dart';
 import '../../data/auth/auth_controller.dart';
 import '../../data/auth/auth_service.dart';
 import '../../widgets/common.dart';
 
+/// The Welcome screen: the app's mark, three lines on what it does, and the
+/// ways in (Google, email, or sample data to look around first).
 class LoginScreen extends ConsumerStatefulWidget {
   const LoginScreen({super.key});
 
@@ -31,93 +34,254 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
     }
   }
 
+  void _email() {
+    final c = Clarity.of(context);
+    showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: c.surface,
+      shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(CRadius.sheet))),
+      builder: (_) => const _EmailSheet(),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
-    final t = context.tokens;
+    final c = Clarity.of(context);
+    final dark = Theme.of(context).brightness == Brightness.dark;
     final stage = ref.watch(authControllerProvider);
     final error = stage is SignedOut ? stage.error : null;
 
-    return Scaffold(
-      body: SafeArea(
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: Space.xl),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              const Spacer(flex: 3),
-              FadeSlideIn(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Container(
-                      width: 56,
-                      height: 56,
-                      decoration: BoxDecoration(color: t.accent, borderRadius: BorderRadius.circular(Radii.lg)),
-                      child: Icon(Icons.remove_red_eye_outlined, color: t.onAccent, size: 28),
-                    ),
-                    const SizedBox(height: Space.xl),
-                    Text('OptiBook', style: context.text.displaySmall),
-                    const SizedBox(height: Space.sm),
-                    Text(
-                      'Customers, prescriptions and bills for your optical shop. Saved safely, available offline.',
-                      style: context.text.bodyLarge?.copyWith(color: t.textSecondary),
-                    ),
-                  ],
-                ),
-              ),
-              const Spacer(flex: 4),
-              if (error != null) ...[
-                Note(text: error, icon: Icons.wifi_off_rounded, tone: 'danger'),
-                const SizedBox(height: Space.sm),
-                Align(
-                  alignment: Alignment.centerLeft,
-                  child: TextButton(
-                    onPressed: () => ref.read(authControllerProvider.notifier).retry(),
-                    child: const Text('Try again'),
+    return AnnotatedRegion<SystemUiOverlayStyle>(
+      value: dark ? SystemUiOverlayStyle.light : SystemUiOverlayStyle.dark,
+      child: Scaffold(
+        backgroundColor: c.ground,
+        body: SafeArea(
+          // Fills the screen, with the brand centred above the buttons; scrolls
+          // only when it must (a short phone, or large text).
+          child: LayoutBuilder(
+            builder: (context, box) => SingleChildScrollView(
+              child: ConstrainedBox(
+                constraints: BoxConstraints(minHeight: box.maxHeight),
+                child: Padding(
+                  padding: const EdgeInsets.fromLTRB(24, 0, 24, 20),
+                  child: Column(
+                    // Equal space above and below the brand centres it in the
+                    // room left over by the buttons.
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      const SizedBox.shrink(),
+                      const _Brand(),
+                      Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          if (error != null) ...[
+                            _ErrorCard(
+                              message: error,
+                              onRetry: () => ref.read(authControllerProvider.notifier).retry(),
+                            ),
+                            const SizedBox(height: 16),
+                          ],
+                          FadeSlideIn(
+                            index: 5,
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.stretch,
+                              children: [
+                                ClarityButton(
+                                  label: 'Continue with Google',
+                                  kind: ClarityButtonKind.ink,
+                                  busy: _busy,
+                                  onPressed: _google,
+                                ),
+                                const SizedBox(height: 12),
+                                ClarityButton(
+                                  label: 'Sign in with email',
+                                  kind: ClarityButtonKind.plain,
+                                  onPressed: _busy ? null : _email,
+                                ),
+                                const SizedBox(height: 12),
+                                TextButton(
+                                  onPressed: _busy ? null : () => ref.read(authControllerProvider.notifier).enterDemo(),
+                                  style: TextButton.styleFrom(
+                                    foregroundColor: c.accentText,
+                                    minimumSize: const Size.fromHeight(44),
+                                    textStyle: const TextStyle(
+                                      fontFamily: 'Inter',
+                                      fontSize: 16,
+                                      fontWeight: FontWeight.w500,
+                                    ),
+                                  ),
+                                  child: const Text('Explore with sample data'),
+                                ),
+                                const SizedBox(height: 6),
+                                Text(
+                                  'Prescription photos are saved to your own Google Drive.',
+                                  textAlign: TextAlign.center,
+                                  style: TextStyle(fontFamily: 'Inter', fontSize: 13, height: 1.4, color: c.secondary),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ],
+                      ),
+                    ],
                   ),
                 ),
-                const SizedBox(height: Space.md),
-              ],
-              FadeSlideIn(
-                index: 1,
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    FilledButton(
-                      onPressed: _busy ? null : _google,
-                      child: _busy
-                          ? const SizedBox(width: 20, height: 20, child: CircularProgressIndicator(strokeWidth: 2))
-                          : const Text('Continue with Google'),
-                    ),
-                    const SizedBox(height: Space.md),
-                    OutlinedButton(
-                      style: OutlinedButton.styleFrom(minimumSize: const Size.fromHeight(52)),
-                      onPressed: _busy
-                          ? null
-                          : () => showModalBottomSheet<void>(
-                                context: context,
-                                isScrollControlled: true,
-                                builder: (_) => const _EmailSheet(),
-                              ),
-                      child: const Text('Use email instead'),
-                    ),
-                    const SizedBox(height: Space.lg),
-                    TextButton(
-                      onPressed: _busy ? null : () => ref.read(authControllerProvider.notifier).enterDemo(),
-                      child: Text('Explore with sample data', style: TextStyle(color: t.textSecondary)),
-                    ),
-                  ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// The mark, name, promise and the three things OptiBook does.
+class _Brand extends StatelessWidget {
+  const _Brand();
+
+  @override
+  Widget build(BuildContext context) {
+    final c = Clarity.of(context);
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 32),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          const FadeSlideIn(child: AppMarkTile(size: 96)),
+          const SizedBox(height: 28),
+          FadeSlideIn(
+            index: 1,
+            child: Semantics(
+              header: true,
+              child: Text(
+                'OptiBook',
+                style: TextStyle(
+                  fontFamily: 'Inter',
+                  fontSize: 36,
+                  fontWeight: FontWeight.w700,
+                  letterSpacing: -1.2,
+                  height: 1.1,
+                  color: c.ink,
                 ),
               ),
-              const SizedBox(height: Space.lg),
-              Text(
-                'Prescription photos are saved to your own Google Drive.',
-                textAlign: TextAlign.center,
-                style: context.text.bodySmall,
-              ),
-              const SizedBox(height: Space.lg),
-            ],
+            ),
           ),
+          const SizedBox(height: 10),
+          FadeSlideIn(
+            index: 2,
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 300),
+              child: Text(
+                'The register for your optical shop. Customers, eye power and bills, in one calm place.',
+                textAlign: TextAlign.center,
+                style: TextStyle(fontFamily: 'Inter', fontSize: 17, height: 1.45, color: c.secondary),
+              ),
+            ),
+          ),
+          const SizedBox(height: 36),
+          ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 320),
+            child: const Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                FadeSlideIn(
+                  index: 3,
+                  child: _Feature(icon: Icons.visibility_outlined, text: 'Every Rx saved and searchable'),
+                ),
+                SizedBox(height: 14),
+                FadeSlideIn(
+                  index: 4,
+                  child: _Feature(icon: Icons.show_chart_rounded, text: 'Advances, dues and today’s takings'),
+                ),
+                SizedBox(height: 14),
+                FadeSlideIn(
+                  index: 5,
+                  child: _Feature(icon: Icons.check_rounded, text: 'Works without internet, syncs later'),
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _Feature extends StatelessWidget {
+  const _Feature({required this.icon, required this.text});
+  final IconData icon;
+  final String text;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = Clarity.of(context);
+    return Row(
+      children: [
+        Container(
+          width: 36,
+          height: 36,
+          decoration: BoxDecoration(color: c.surface, borderRadius: BorderRadius.circular(11)),
+          alignment: Alignment.center,
+          child: Icon(icon, size: 19, color: c.accentText),
+        ),
+        const SizedBox(width: 14),
+        Expanded(
+          child: Text(
+            text,
+            style: TextStyle(fontFamily: 'Inter', fontSize: 15, height: 1.35, color: c.ink),
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+/// Shown when sign-in could not finish, for example with no internet.
+class _ErrorCard extends StatelessWidget {
+  const _ErrorCard({required this.message, required this.onRetry});
+  final String message;
+  final VoidCallback onRetry;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = Clarity.of(context);
+    return Semantics(
+      liveRegion: true,
+      child: Container(
+        padding: const EdgeInsets.fromLTRB(16, 14, 16, 4),
+        decoration: BoxDecoration(color: c.dueSoft, borderRadius: BorderRadius.circular(CRadius.button)),
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Padding(
+              padding: const EdgeInsets.only(top: 1),
+              child: Icon(Icons.wifi_off_rounded, size: 20, color: c.due),
+            ),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    message,
+                    style: TextStyle(fontFamily: 'Inter', fontSize: 14, height: 1.4, color: c.ink),
+                  ),
+                  TextButton(
+                    onPressed: onRetry,
+                    style: TextButton.styleFrom(
+                      foregroundColor: c.due,
+                      padding: EdgeInsets.zero,
+                      minimumSize: const Size(48, 40),
+                      textStyle: const TextStyle(fontFamily: 'Inter', fontSize: 14, fontWeight: FontWeight.w600),
+                    ),
+                    child: const Text('Try again'),
+                  ),
+                ],
+              ),
+            ),
+          ],
         ),
       ),
     );
@@ -185,34 +349,70 @@ class _EmailSheetState extends ConsumerState<_EmailSheet> {
 
   @override
   Widget build(BuildContext context) {
+    final c = Clarity.of(context);
+    final input = TextStyle(fontFamily: 'Inter', fontSize: 17, color: c.ink);
     return Padding(
-      padding: EdgeInsets.fromLTRB(Space.page, 0, Space.page, MediaQuery.viewInsetsOf(context).bottom + Space.xl),
+      padding: EdgeInsets.fromLTRB(20, 0, 20, MediaQuery.viewInsetsOf(context).bottom + 28),
       child: Form(
         key: _form,
         child: Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            Text(_register ? 'Create account' : 'Sign in with email', style: context.text.titleLarge),
-            const SizedBox(height: Space.lg),
-            Segmented<bool>(
+            Row(
+              children: [
+                Expanded(
+                  child: AnimatedSwitcher(
+                    duration: Motion.fast,
+                    layoutBuilder: (current, previous) =>
+                        Stack(alignment: Alignment.centerLeft, children: [...previous, ?current]),
+                    child: Text(
+                      _register ? 'Create account' : 'Sign in with email',
+                      key: ValueKey(_register),
+                      style: TextStyle(
+                        fontFamily: 'Inter',
+                        fontSize: 22,
+                        fontWeight: FontWeight.w700,
+                        letterSpacing: -0.5,
+                        color: c.ink,
+                      ),
+                    ),
+                  ),
+                ),
+                IconButton(
+                  tooltip: 'Close',
+                  onPressed: () => Navigator.pop(context),
+                  style: IconButton.styleFrom(
+                    backgroundColor: c.track,
+                    minimumSize: const Size(32, 32),
+                    fixedSize: const Size(32, 32),
+                    padding: EdgeInsets.zero,
+                  ),
+                  icon: Icon(Icons.close_rounded, size: 18, color: c.secondary),
+                ),
+              ],
+            ),
+            const SizedBox(height: 18),
+            ClaritySegmented<bool>(
               values: const [false, true],
               selected: _register,
               label: (v) => v ? 'New account' : 'I have an account',
               onChanged: (v) => setState(() => _register = v),
             ),
-            const SizedBox(height: Space.lg),
+            const SizedBox(height: 18),
             AnimatedSize(
               duration: Motion.medium,
               curve: Motion.enter,
               child: _register
                   ? Padding(
-                      padding: const EdgeInsets.only(bottom: Space.md),
+                      padding: const EdgeInsets.only(bottom: 12),
                       child: TextFormField(
                         controller: _name,
+                        style: input,
                         textCapitalization: TextCapitalization.words,
                         autofillHints: const [AutofillHints.name],
-                        decoration: const InputDecoration(labelText: 'Your name'),
+                        textInputAction: TextInputAction.next,
+                        decoration: clarityField(context, label: 'Your name'),
                         validator: (v) => _register && (v == null || v.trim().length < 2) ? 'Enter your name' : null,
                       ),
                     )
@@ -220,41 +420,52 @@ class _EmailSheetState extends ConsumerState<_EmailSheet> {
             ),
             TextFormField(
               controller: _email,
+              style: input,
               keyboardType: TextInputType.emailAddress,
               autofillHints: const [AutofillHints.email],
               textInputAction: TextInputAction.next,
-              decoration: const InputDecoration(labelText: 'Email'),
+              decoration: clarityField(context, label: 'Email'),
               validator: (v) => (v == null || !v.contains('@') || !v.contains('.')) ? 'Enter a valid email' : null,
             ),
-            const SizedBox(height: Space.md),
+            const SizedBox(height: 12),
             TextFormField(
               controller: _password,
+              style: input,
               obscureText: !_showPassword,
               autofillHints: [_register ? AutofillHints.newPassword : AutofillHints.password],
-              decoration: InputDecoration(
-                labelText: 'Password',
-                helperText: _register ? 'At least ${AppConfig.minPasswordLength} characters, with letters and numbers' : null,
-                suffixIcon: IconButton(
+              decoration: clarityField(
+                context,
+                label: 'Password',
+                helper: _register
+                    ? 'At least ${AppConfig.minPasswordLength} characters, with letters and numbers'
+                    : null,
+                suffix: IconButton(
                   tooltip: _showPassword ? 'Hide password' : 'Show password',
                   onPressed: () => setState(() => _showPassword = !_showPassword),
-                  icon: Icon(_showPassword ? Icons.visibility_off_outlined : Icons.visibility_outlined),
+                  icon: Icon(
+                    _showPassword ? Icons.visibility_off_outlined : Icons.visibility_outlined,
+                    color: c.secondary,
+                  ),
                 ),
               ),
-              validator: (v) => _register ? passwordProblem(v) : ((v == null || v.isEmpty) ? 'Enter your password' : null),
+              validator: (v) =>
+                  _register ? passwordProblem(v) : ((v == null || v.isEmpty) ? 'Enter your password' : null),
               onFieldSubmitted: (_) => _submit(),
             ),
             if (!_register)
               Align(
                 alignment: Alignment.centerRight,
-                child: TextButton(onPressed: _busy ? null : _reset, child: const Text('Forgot password?')),
+                child: TextButton(
+                  onPressed: _busy ? null : _reset,
+                  style: TextButton.styleFrom(
+                    foregroundColor: c.accentText,
+                    textStyle: const TextStyle(fontFamily: 'Inter', fontSize: 15, fontWeight: FontWeight.w500),
+                  ),
+                  child: const Text('Forgot password?'),
+                ),
               ),
-            const SizedBox(height: Space.lg),
-            FilledButton(
-              onPressed: _busy ? null : _submit,
-              child: _busy
-                  ? const SizedBox(width: 20, height: 20, child: CircularProgressIndicator(strokeWidth: 2))
-                  : Text(_register ? 'Create account' : 'Sign in'),
-            ),
+            SizedBox(height: _register ? 20 : 8),
+            ClarityButton(label: _register ? 'Create account' : 'Sign in', busy: _busy, onPressed: _submit),
           ],
         ),
       ),

@@ -4,7 +4,9 @@ import 'package:cloud_firestore/cloud_firestore.dart' show FirebaseException;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../core/clarity.dart' show CRadius, Clarity, ClarityGroup, MenuGlyph, inter;
 import '../core/telemetry.dart';
+import 'clarity_page.dart' show ClarityBackButton, IconTile;
 import '../core/motion.dart';
 import '../core/theme.dart';
 import '../data/auth/auth_controller.dart';
@@ -56,7 +58,12 @@ class PageScaffold extends StatelessWidget {
     final t = context.tokens;
     final menu = onMenu == null
         ? null
-        : IconButton(tooltip: 'Menu', icon: const Icon(Icons.menu_rounded), onPressed: onMenu);
+        // The same ☰ glyph as the redesigned tabs, so the menu looks alike everywhere.
+        : IconButton(
+            tooltip: 'Menu',
+            icon: MenuGlyph(color: Clarity.of(context).ink),
+            onPressed: onMenu,
+          );
     // A single pinned row: the title sits beside the ☰ / back button rather
     // than in a tall collapsing header, so the page starts right below the
     // status bar instead of under an empty band.
@@ -422,25 +429,28 @@ class EmptyState extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final t = context.tokens;
+    final c = Clarity.of(context);
     return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: Space.xxl, vertical: 48),
+      padding: const EdgeInsets.symmetric(horizontal: 32, vertical: 44),
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
-          Container(
-            width: 56,
-            height: 56,
-            decoration: BoxDecoration(color: t.surfaceMuted, shape: BoxShape.circle),
-            child: Icon(icon, color: t.textTertiary, size: 26),
+          IconTile(
+            icon: Icon(icon, color: c.secondary, size: 26),
+            color: c.track,
+            size: 56,
           ),
-          const SizedBox(height: Space.lg),
-          Text(title, textAlign: TextAlign.center, style: context.text.titleMedium),
+          const SizedBox(height: 16),
+          Text(
+            title,
+            textAlign: TextAlign.center,
+            style: inter(17, c.ink, weight: FontWeight.w600),
+          ),
           if (message != null) ...[
-            const SizedBox(height: Space.xs),
-            Text(message!, textAlign: TextAlign.center, style: context.text.bodyMedium),
+            const SizedBox(height: 6),
+            Text(message!, textAlign: TextAlign.center, style: inter(14.5, c.secondary, height: 1.45)),
           ],
-          if (action != null) ...[const SizedBox(height: Space.lg), action!],
+          if (action != null) ...[const SizedBox(height: 16), action!],
         ],
       ),
     );
@@ -690,22 +700,23 @@ class Note extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final t = context.tokens;
+    final c = Clarity.of(context);
+    final dark = Theme.of(context).brightness == Brightness.dark;
     final (fg, bg) = switch (tone) {
-      'danger' => (t.danger, t.dangerSoft),
-      'warning' => (t.warning, t.warningSoft),
-      _ => (t.textSecondary, t.surfaceMuted),
+      'danger' => (c.due, c.dueSoft),
+      'warning' => (dark ? c.waiting : const Color(0xFF6E3F00), c.waitingSoft),
+      _ => (c.secondary, c.track),
     };
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: Space.md, vertical: 10),
-      decoration: BoxDecoration(color: bg, borderRadius: BorderRadius.circular(Radii.md)),
+      padding: const EdgeInsets.fromLTRB(14, 12, 16, 12),
+      decoration: BoxDecoration(color: bg, borderRadius: BorderRadius.circular(14)),
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Icon(icon, size: 18, color: fg),
-          const SizedBox(width: Space.sm),
+          Icon(icon, size: 19, color: fg),
+          const SizedBox(width: 10),
           Expanded(
-            child: Text(text, style: context.text.bodyMedium?.copyWith(color: fg)),
+            child: Text(text, style: inter(14, fg, weight: FontWeight.w500, height: 1.4)),
           ),
         ],
       ),
@@ -723,25 +734,113 @@ Future<bool> confirm(
   required String message,
   String action = 'Delete',
 }) async {
-  final t = context.tokens;
   final ok = await showDialog<bool>(
     context: context,
-    builder: (ctx) => AlertDialog(
-      title: Text(title),
-      content: Text(message),
-      actions: [
-        TextButton(
-          onPressed: () => Navigator.pop(ctx, false),
-          child: Text('Cancel', style: TextStyle(color: t.textSecondary)),
-        ),
-        TextButton(
-          onPressed: () => Navigator.pop(ctx, true),
-          child: Text(action, style: TextStyle(color: t.danger)),
-        ),
-      ],
+    builder: (ctx) => ClarityAlert(
+      title: title,
+      message: message,
+      action: action,
+      cancel: 'Cancel',
+      danger: RegExp('delete|empty|discard|remove|sign out', caseSensitive: false).hasMatch(action),
     ),
   );
   return ok ?? false;
+}
+
+/// "Please wait" in the redesign's look: a spinner and what's happening.
+class ProgressDialog extends StatelessWidget {
+  const ProgressDialog(this.label, {super.key});
+  final String label;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = Clarity.of(context);
+    return PopScope(
+      canPop: false,
+      child: Dialog(
+        child: Padding(
+          padding: const EdgeInsets.all(22),
+          child: Row(
+            children: [
+              SizedBox(width: 24, height: 24, child: CircularProgressIndicator(strokeWidth: 2.4, color: c.accent)),
+              const SizedBox(width: 16),
+              Expanded(
+                child: Text(label, style: inter(16, c.ink, weight: FontWeight.w500)),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// A question in the redesign's look: title, a line or two, then the answer as
+/// a full-width button (red when it destroys something) above a quiet cancel.
+/// Pops true for [action], false for [cancel].
+class ClarityAlert extends StatelessWidget {
+  const ClarityAlert({
+    super.key,
+    required this.title,
+    required this.message,
+    required this.action,
+    required this.cancel,
+    this.danger = false,
+  });
+  final String title;
+  final String message;
+  final String action;
+  final String cancel;
+  final bool danger;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = Clarity.of(context);
+    final dark = Theme.of(context).brightness == Brightness.dark;
+    final bg = danger ? c.due : c.accent;
+    // The dark theme's red is light, so it takes dark text.
+    final fg = danger && dark ? const Color(0xFF1F0B09) : Colors.white;
+    return Dialog(
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(22, 22, 22, 12),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Semantics(
+              header: true,
+              child: Text(title, style: inter(19, c.ink, weight: FontWeight.w700)),
+            ),
+            const SizedBox(height: 8),
+            Text(message, style: inter(15, c.secondary, height: 1.45)),
+            const SizedBox(height: 20),
+            FilledButton(
+              onPressed: () => Navigator.pop(context, true),
+              style: FilledButton.styleFrom(
+                backgroundColor: bg,
+                foregroundColor: fg,
+                elevation: 0,
+                minimumSize: const Size.fromHeight(50),
+                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+                textStyle: inter(16, fg, weight: FontWeight.w600),
+              ),
+              child: Text(action),
+            ),
+            const SizedBox(height: 4),
+            TextButton(
+              onPressed: () => Navigator.pop(context, false),
+              style: TextButton.styleFrom(
+                foregroundColor: c.ink,
+                minimumSize: const Size.fromHeight(46),
+                textStyle: inter(16, c.ink, weight: FontWeight.w500),
+              ),
+              child: Text(cancel),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
 }
 
 /// A short message at the bottom. With [actionLabel], e.g. "Undo", it stays a little longer.
@@ -781,7 +880,7 @@ String friendlyError(Object e) {
 
 /// Grey placeholder block shown while content loads.
 class SkeletonBox extends StatelessWidget {
-  const SkeletonBox({super.key, this.width, this.height = 14, this.radius = Radii.sm});
+  const SkeletonBox({super.key, this.width, this.height = 14, this.radius = 8});
   final double? width;
   final double height;
   final double radius;
@@ -790,7 +889,7 @@ class SkeletonBox extends StatelessWidget {
   Widget build(BuildContext context) => Container(
     width: width,
     height: height,
-    decoration: BoxDecoration(color: context.tokens.surfaceMuted, borderRadius: BorderRadius.circular(radius)),
+    decoration: BoxDecoration(color: Clarity.of(context).track, borderRadius: BorderRadius.circular(radius)),
   );
 }
 
@@ -804,16 +903,16 @@ class ListSkeleton extends StatelessWidget {
     return Semantics(
       label: 'Loading',
       child: Padding(
-        padding: const EdgeInsets.fromLTRB(Space.page, Space.lg, Space.page, 0),
-        child: Group(
+        padding: const EdgeInsets.fromLTRB(20, 18, 20, 0),
+        child: ClarityGroup(
           children: [
             for (var i = 0; i < rows; i++)
               const Padding(
-                padding: EdgeInsets.symmetric(horizontal: Space.lg, vertical: 14),
+                padding: EdgeInsets.symmetric(horizontal: 16, vertical: 14),
                 child: Row(
                   children: [
                     SkeletonBox(width: 40, height: 40, radius: 20),
-                    SizedBox(width: Space.lg),
+                    SizedBox(width: 14),
                     Expanded(
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
@@ -831,31 +930,85 @@ class ListSkeleton extends StatelessWidget {
   }
 }
 
-/// A detail page while its record loads: header and panels as grey blocks.
-class DetailSkeletonPage extends StatelessWidget {
-  const DetailSkeletonPage({super.key});
+/// A page shell for loading, error and not-found states: "‹ Back" at the top.
+class _StatePage extends StatelessWidget {
+  const _StatePage({required this.child});
+  final Widget child;
 
   @override
   Widget build(BuildContext context) {
+    final c = Clarity.of(context);
     return Scaffold(
-      appBar: AppBar(),
-      body: Semantics(
-        label: 'Loading',
-        child: ListView(
-          padding: const EdgeInsets.all(Space.page),
-          children: const [
-            SkeletonBox(width: 180, height: 28),
-            SizedBox(height: Space.xl),
-            SkeletonBox(height: 120, radius: Radii.lg),
-            SizedBox(height: Space.md),
-            SkeletonBox(height: 72, radius: Radii.lg),
-            SizedBox(height: Space.md),
-            SkeletonBox(height: 180, radius: Radii.lg),
+      backgroundColor: c.ground,
+      body: SafeArea(
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Padding(
+              padding: const EdgeInsets.fromLTRB(8, 8, 12, 0),
+              child: SizedBox(
+                height: 48,
+                child: Row(
+                  children: [if (ModalRoute.of(context)?.impliesAppBarDismissal ?? false) const ClarityBackButton()],
+                ),
+              ),
+            ),
+            Expanded(child: child),
           ],
         ),
       ),
     );
   }
+}
+
+/// A detail page while its record loads: its title and cards as soft blocks.
+class DetailSkeletonPage extends StatelessWidget {
+  const DetailSkeletonPage({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    final c = Clarity.of(context);
+    Widget block(double h, [double r = CRadius.card]) => Container(
+      height: h,
+      decoration: BoxDecoration(color: c.surface, borderRadius: BorderRadius.circular(r)),
+    );
+    return _StatePage(
+      child: Semantics(
+        label: 'Loading',
+        child: ListView(
+          padding: const EdgeInsets.fromLTRB(20, 4, 20, 20),
+          children: [
+            const Align(alignment: Alignment.centerLeft, child: SkeletonBox(width: 170, height: 30)),
+            const SizedBox(height: 10),
+            const Align(alignment: Alignment.centerLeft, child: SkeletonBox(width: 120, height: 14)),
+            const SizedBox(height: 22),
+            block(150, CRadius.hero),
+            const SizedBox(height: 12),
+            block(68),
+            const SizedBox(height: 26),
+            block(180),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// A missing record, or one that couldn't be loaded, in the middle of the page.
+class _StateMessage extends StatelessWidget {
+  const _StateMessage({required this.icon, required this.title, this.message});
+  final IconData icon;
+  final String title;
+  final String? message;
+
+  @override
+  Widget build(BuildContext context) => _StatePage(
+    child: Center(
+      child: SingleChildScrollView(
+        child: EmptyState(icon: icon, title: title, message: message),
+      ),
+    ),
+  );
 }
 
 /// Loading, not-found and error states for a detail page whose record comes from
@@ -871,16 +1024,14 @@ Widget detailPage<T extends Object>({
   if (item != null) return builder(item);
   if (value.hasError) {
     Telemetry.error(value.error ?? 'unknown error', value.stackTrace, reason: 'Could not load record');
-    return Scaffold(
-      appBar: AppBar(),
-      body: EmptyState(icon: Icons.error_outline, title: 'Couldn’t load this', message: friendlyError(value.error!)),
+    return _StateMessage(
+      icon: Icons.cloud_off_rounded,
+      title: 'Couldn’t load this',
+      message: friendlyError(value.error!),
     );
   }
   if (value.isLoading) return const DetailSkeletonPage();
-  return Scaffold(
-    appBar: AppBar(),
-    body: EmptyState(icon: icon, title: notFound),
-  );
+  return _StateMessage(icon: icon, title: notFound, message: 'It may have been deleted. Look in Trash in Settings.');
 }
 
 /// Runs [task] behind a small "please wait" dialog, so a slow step (building a PDF,
@@ -895,18 +1046,7 @@ Future<bool> runWithProgress(BuildContext context, String label, Future<void> Fu
       context: context,
       barrierDismissible: false,
       useRootNavigator: true,
-      builder: (ctx) => PopScope(
-        canPop: false,
-        child: AlertDialog(
-          content: Row(
-            children: [
-              const SizedBox(width: 22, height: 22, child: CircularProgressIndicator(strokeWidth: 2)),
-              const SizedBox(width: Space.lg),
-              Expanded(child: Text(label)),
-            ],
-          ),
-        ),
-      ),
+      builder: (ctx) => ProgressDialog(label),
     ).whenComplete(() => open = false),
   );
   try {
@@ -950,19 +1090,14 @@ class UnsavedChangesGuard extends StatelessWidget {
 }
 
 Future<bool> confirmDiscard(BuildContext context) async {
-  final t = context.tokens;
   final discard = await showDialog<bool>(
     context: context,
-    builder: (ctx) => AlertDialog(
-      title: const Text('Discard changes?'),
-      content: const Text('What you entered on this page hasn’t been saved.'),
-      actions: [
-        TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Keep editing')),
-        TextButton(
-          onPressed: () => Navigator.pop(ctx, true),
-          child: Text('Discard', style: TextStyle(color: t.danger)),
-        ),
-      ],
+    builder: (ctx) => const ClarityAlert(
+      title: 'Discard changes?',
+      message: 'What you entered on this page hasn’t been saved.',
+      action: 'Discard',
+      cancel: 'Keep editing',
+      danger: true,
     ),
   );
   return discard ?? false;
@@ -1018,7 +1153,6 @@ class _SyncChipState extends ConsumerState<SyncChip> {
   Widget build(BuildContext context) {
     ref.listen(syncStatusProvider, (_, next) => _update(next.waiting));
     final status = ref.watch(syncStatusProvider);
-    final t = context.tokens;
     return AnimatedSwitcher(
       duration: Motion.medium,
       child: !_show
@@ -1030,30 +1164,28 @@ class _SyncChipState extends ConsumerState<SyncChip> {
               child: Padding(
                 padding: const EdgeInsets.only(right: Space.xs),
                 child: Material(
-                  color: t.warningSoft,
-                  borderRadius: BorderRadius.circular(20),
+                  color: Clarity.of(context).waitingSoft,
+                  shape: const StadiumBorder(),
+                  clipBehavior: Clip.antiAlias,
                   child: InkWell(
                     borderRadius: BorderRadius.circular(20),
                     onTap: () => showDialog<void>(
                       context: context,
                       builder: (ctx) => AlertDialog(
-                        icon: Icon(Icons.cloud_upload_outlined, color: t.warning),
+                        icon: Icon(Icons.cloud_upload_outlined, color: Clarity.of(context).waiting),
                         title: const Text('Waiting for internet'),
                         content: Text(status.explanation),
                         actions: [TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('OK'))],
                       ),
                     ),
                     child: Padding(
-                      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                      padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 7),
                       child: Row(
                         mainAxisSize: MainAxisSize.min,
                         children: [
-                          Icon(Icons.cloud_upload_outlined, size: 16, color: t.warning),
+                          Icon(Icons.cloud_upload_outlined, size: 16, color: Clarity.of(context).waiting),
                           const SizedBox(width: 6),
-                          Text(
-                            status.label,
-                            style: context.text.labelMedium?.copyWith(color: t.warning, fontWeight: FontWeight.w600),
-                          ),
+                          Text(status.label, style: inter(13, Clarity.of(context).waiting, weight: FontWeight.w600)),
                         ],
                       ),
                     ),

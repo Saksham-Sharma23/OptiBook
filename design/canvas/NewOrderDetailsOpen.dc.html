@@ -1,0 +1,89 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Customer details open</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&amp;display=swap" rel="stylesheet">
+<style>:root{--ground:#0B0B0D;--surface:#1A1A1E;--field:#242428;--track:#2A2A2E;--hair:#2A2A2E;--ink:#F4F4F5;--sec:#A1A1A8;--accent:#3D6BF5;--accentText:#8AAAFF;--accentSoft:#1B2540;--paid:#3FCB86;--due:#FF7A66;--dueSoft:#3A1D1B;--waiting:#E8A33D;--waitingSoft:#33270F;--on:#3A3A40;--bar:rgba(26,26,30,.92);--chev:#6A6A72;--av:#332C20;--avFg:#DCC9A6}
+body{margin:0;font-family:Inter,system-ui,sans-serif;-webkit-font-smoothing:antialiased;color:var(--ink);background:var(--ground)}
+*{box-sizing:border-box}
+.n{font-variant-numeric:tabular-nums}
+a{color:var(--accentText);text-decoration:none}
+.page{width:390px;background:var(--ground);position:relative;overflow:hidden}
+.top{position:sticky;top:0;height:56px;display:grid;grid-template-columns:80px 1fr 80px;align-items:center;padding:0 12px;background:var(--ground);z-index:2}
+.top .c{text-align:center}.top .c b{display:block;font-size:16px;font-weight:600}.top .c span{font-size:12px;color:var(--sec)}
+.pad{padding:4px 16px 0}
+.lbl{display:flex;justify-content:space-between;align-items:center;font-size:12.5px;font-weight:600;letter-spacing:.6px;text-transform:uppercase;color:var(--sec);margin:20px 6px 8px}
+.lbl a{font-size:14px;letter-spacing:0;text-transform:none;font-weight:600}
+.card{background:var(--surface);border-radius:16px;overflow:hidden}
+.hr{height:1px;background:var(--hair);margin-left:16px}
+.row{display:flex;align-items:center;gap:12px;padding:11px 16px;min-height:48px}
+.grow{flex:1;min-width:0}
+.t{font-size:16px}.tm{font-size:16px;font-weight:500}
+.sub{font-size:13px;color:var(--sec);margin-top:1px}
+.ph{color:var(--sec);opacity:.75}
+.val{font-size:15px;color:var(--sec)}
+.seg{display:grid;background:var(--track);border-radius:11px;padding:3px}
+.seg span{height:32px;display:flex;align-items:center;justify-content:center;font-size:13.5px;font-weight:500;border-radius:9px;color:var(--ink)}
+.seg span.on{background:var(--on);font-weight:600;box-shadow:0 1px 3px rgba(0,0,0,.18)}
+.cell{height:44px;border-radius:11px;background:var(--field);display:flex;align-items:center;justify-content:center;font-size:15px;font-weight:600}
+.cell.e{color:var(--sec);font-weight:400}
+.cell.lit{background:var(--waitingSoft);box-shadow:inset 0 0 0 1.5px var(--waiting)}
+.kv{display:flex;justify-content:space-between;align-items:center;padding:9px 16px;font-size:15px}
+.kv .k{color:var(--sec)}
+.kv.s{font-size:17px;font-weight:600}.kv.s .k{color:var(--ink)}
+.chev{width:8px;height:14px}
+.sw{width:44px;height:26px;border-radius:13px;background:var(--paid);position:relative;flex:none}
+.sw:after{content:"";position:absolute;right:2px;top:2px;width:22px;height:22px;border-radius:11px;background:#fff}
+.sw.off{background:var(--track)}.sw.off:after{right:auto;left:2px}
+.av{width:36px;height:36px;border-radius:18px;background:var(--av);color:var(--avFg);font-size:13px;font-weight:600;display:flex;align-items:center;justify-content:center;flex:none}
+.pill{height:32px;border-radius:16px;padding:0 14px;display:inline-flex;align-items:center;font-size:14px;font-weight:600}
+.foot{position:absolute;left:0;right:0;bottom:0;background:var(--bar);backdrop-filter:blur(20px);border-top:1px solid var(--hair);padding:10px 16px 26px;display:flex;align-items:center;gap:14px}
+.btn{height:52px;border-radius:15px;background:var(--accent);color:#fff;font-size:17px;font-weight:600;display:flex;align-items:center;justify-content:center}
+.note{font-size:13px;line-height:1.45;color:var(--sec);margin:8px 6px 0}
+</style>
+</helmet>
+<div class="page" style="height:1000px">
+
+<div class="top">
+  <a href="#" style="font-size:16px;font-weight:500">Cancel</a>
+  <div class="c"><b>New order</b><span class="n">INV-0041 · 9 Dec 2026</span></div>
+  <span></span>
+</div>
+<div class="pad">
+  <div class="lbl" style="margin-top:8px">Customer <a href="#">Search saved</a></div>
+  <div class="card">
+    <div class="row"><span class="t" style="width:70px;color:#A1A1A8">Name</span><span class="grow tm">Anita Rao</span></div>
+    <div class="hr"></div>
+    <div class="row"><span class="t" style="width:70px;color:#A1A1A8">Mobile</span><span class="grow t n">+91  98123 00000</span><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#8AAAFF" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="3" width="16" height="18" rx="3"/><circle cx="12" cy="10" r="3"/><path d="M7.5 17c1-2 2.6-3 4.5-3s3.5 1 4.5 3"/></svg></div>
+    <div class="hr"></div>
+    <a href="NewOrderCompactDark.dc.html" class="row" style="color:var(--ink)"><span class="grow t">Age, sex and address</span><svg class="chev" style="transform:rotate(-90deg)" viewBox="0 0 8 14" fill="none" stroke="#6A6A72" stroke-width="2" aria-hidden="true"><path d="M1 1l6 6-6 6"/></svg></a>
+    <div class="hr"></div>
+    <div class="row"><span class="t" style="width:70px;color:#A1A1A8">Born</span><span class="grow t ph n">DD/MM/YYYY</span><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#8AAAFF" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3.5" y="5" width="17" height="15" rx="3"/><path d="M3.5 10h17M8 3v4M16 3v4"/></svg><span style="width:1px;height:24px;background:var(--hair)"></span><span class="t n" style="color:#A1A1A8">Age</span><span class="t n" style="width:34px;text-align:right">34</span></div>
+    <div class="hr"></div>
+    <div style="padding:10px 12px"><div class="seg" style="grid-template-columns:repeat(3,minmax(0,1fr))"><span class="">Male</span><span class="on">Female</span><span class="">Other</span></div></div>
+    <div class="hr"></div>
+    <div class="row"><span class="t" style="width:70px;color:#A1A1A8">Address</span><span class="grow t ph">House, street, area</span></div>
+    <div class="hr"></div>
+    <div class="row"><span class="t" style="width:70px;color:#A1A1A8">City</span><span class="grow t">Gurugram</span></div>
+  </div>
+  <div class="note">All optional: only the name is needed to save. These open by themselves when the customer already has them.</div>
+  <div class="lbl">Eye power</div>
+  <div class="seg" style="grid-template-columns:repeat(3,minmax(0,1fr))"><span class="">Saved Rx</span><span class="on">New power</span><span class="">Not needed</span></div>
+  <div class="card" style="margin-top:8px;height:120px;opacity:.5"></div>
+</div>
+
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":390,"height":1000}}'>
+class Component extends DCLogic {
+  renderVals() { return {}; }
+}
+</script>
+</body>
+</html>

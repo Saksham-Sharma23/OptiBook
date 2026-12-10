@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" role="img" aria-label="OptiBook logo, twin lens, Fine wire"><rect width="1024" height="1024" rx="232" fill="#1E4FD8"/>
+  <circle cx="340" cy="540" r="168" fill="none" stroke="#FFFFFF" stroke-width="32"/>
+  <circle cx="684" cy="540" r="168" fill="none" stroke="#FFFFFF" stroke-width="32"/>
+  <path d="M500 486 Q512 456 524 486" fill="none" stroke="#FFFFFF" stroke-width="28" stroke-linecap="round"/>
+  <path d="M244 500 A110 110 0 0 1 300 430" fill="none" stroke="#BFD0FF" stroke-width="20" stroke-linecap="round"/></svg>

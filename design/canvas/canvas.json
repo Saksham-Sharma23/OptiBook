@@ -1,0 +1,617 @@
+{
+  "v": 3,
+  "attachments": {},
+  "boards": {
+    "About.dc.html": {
+      "h": 844,
+      "radius": 44,
+      "title": "About",
+      "w": 390,
+      "x": 2350,
+      "y": 7840
+    },
+    "AddItemFinal.dc.html": {
+      "h": 844,
+      "is_interactive": true,
+      "radius": 44,
+      "title": "Add item · final",
+      "w": 390,
+      "x": 5020,
+      "y": 5312
+    },
+    "AppLock.dc.html": {
+      "h": 844,
+      "radius": 44,
+      "title": "App lock",
+      "w": 390,
+      "x": 1410,
+      "y": 1520
+    },
+    "BillPaid.dc.html": {
+      "h": 844,
+      "radius": 44,
+      "title": "Bill · paid & delivered",
+      "w": 390,
+      "x": 2350,
+      "y": 5312
+    },
+    "BillPaidFinal.dc.html": {
+      "h": 1600,
+      "is_interactive": true,
+      "radius": 44,
+      "title": "Bill paid · final",
+      "w": 390,
+      "x": 7370,
+      "y": 5312
+    },
+    "BillUnpaidFinal.dc.html": {
+      "h": 1600,
+      "is_interactive": true,
+      "radius": 44,
+      "title": "Bill unpaid · final",
+      "w": 390,
+      "x": 7840,
+      "y": 5312
+    },
+    "Bills.dc.html": {
+      "h": 844,
+      "is_interactive": true,
+      "radius": 44,
+      "title": "Bill book",
+      "w": 390,
+      "x": 1880,
+      "y": 5312
+    },
+    "Calculator.dc.html": {
+      "h": 844,
+      "radius": 44,
+      "title": "Power calculator",
+      "w": 390,
+      "x": 1410,
+      "y": 2784
+    },
+    "CustomerForm.dc.html": {
+      "h": 844,
+      "radius": 44,
+      "title": "New customer",
+      "w": 390,
+      "x": 940,
+      "y": 4048
+    },
+    "CustomerProfile.dc.html": {
+      "h": 844,
+      "is_interactive": true,
+      "radius": 44,
+      "title": "Customer profile",
+      "w": 390,
+      "x": 470,
+      "y": 4048
+    },
+    "Customers-v1.dc.html": {
+      "h": 844,
+      "is_interactive": true,
+      "radius": 44,
+      "title": "Customers · v1 (previous)",
+      "w": 390,
+      "x": 1570,
+      "y": 4048
+    },
+    "Customers.dc.html": {
+      "h": 844,
+      "is_interactive": true,
+      "radius": 44,
+      "title": "Customers",
+      "w": 390,
+      "x": 0,
+      "y": 4048
+    },
+    "DeleteShop.dc.html": {
+      "h": 844,
+      "radius": 44,
+      "title": "Delete shop",
+      "w": 390,
+      "x": 1880,
+      "y": 7840
+    },
+    "DeliverFinal.dc.html": {
+      "h": 844,
+      "is_interactive": true,
+      "radius": 44,
+      "title": "Deliver · final",
+      "w": 390,
+      "x": 6900,
+      "y": 5312
+    },
+    "HomeFinal.dc.html": {
+      "h": 844,
+      "is_interactive": true,
+      "radius": 44,
+      "title": "Home · final",
+      "w": 390,
+      "x": 3610,
+      "y": 2784
+    },
+    "LogoOptions.dc.html": {
+      "h": 1180,
+      "title": "Logo options",
+      "w": 1880,
+      "x": 0,
+      "y": 12476
+    },
+    "Main.dc.html": {
+      "h": 1100,
+      "title": "Design language",
+      "w": 1760,
+      "x": 0,
+      "y": 0
+    },
+    "MoreSheet-v1.dc.html": {
+      "h": 844,
+      "is_interactive": true,
+      "radius": 44,
+      "title": "More sheet · v1 (previous)",
+      "w": 390,
+      "x": 2980,
+      "y": 2784
+    },
+    "MoreSheet.dc.html": {
+      "h": 844,
+      "is_interactive": true,
+      "radius": 44,
+      "title": "Side menu (☰)",
+      "w": 390,
+      "x": 940,
+      "y": 2784
+    },
+    "NewOrder.dc.html": {
+      "h": 844,
+      "radius": 44,
+      "title": "New order",
+      "w": 390,
+      "x": 940,
+      "y": 5312
+    },
+    "NewOrderCompactDark.dc.html": {
+      "h": 1960,
+      "is_interactive": true,
+      "radius": 44,
+      "title": "New order · compact (dark)",
+      "w": 390,
+      "x": 470,
+      "y": 9204
+    },
+    "NewOrderCompactLight.dc.html": {
+      "h": 1960,
+      "is_interactive": true,
+      "radius": 44,
+      "title": "New order · compact (light)",
+      "w": 390,
+      "x": 940,
+      "y": 9204
+    },
+    "NewOrderCurrent.dc.html": {
+      "h": 2752,
+      "is_interactive": true,
+      "radius": 44,
+      "title": "New order · current (phone)",
+      "w": 390,
+      "x": 0,
+      "y": 9204
+    },
+    "NewOrderDetailsOpen.dc.html": {
+      "h": 1000,
+      "is_interactive": true,
+      "radius": 44,
+      "title": "New order · customer details open",
+      "w": 390,
+      "x": 1410,
+      "y": 9204
+    },
+    "NewOrderFinal.dc.html": {
+      "h": 2210,
+      "is_interactive": true,
+      "radius": 44,
+      "title": "New order · final",
+      "w": 390,
+      "x": 3610,
+      "y": 5312
+    },
+    "NewOrderNewPower.dc.html": {
+      "h": 1980,
+      "is_interactive": true,
+      "radius": 44,
+      "title": "New order · new power",
+      "w": 390,
+      "x": 4080,
+      "y": 5312
+    },
+    "NewOrderNoPower.dc.html": {
+      "h": 1000,
+      "is_interactive": true,
+      "radius": 44,
+      "title": "New order · power not needed",
+      "w": 390,
+      "x": 4550,
+      "y": 5312
+    },
+    "NewRx.dc.html": {
+      "h": 844,
+      "radius": 44,
+      "title": "New prescription",
+      "w": 390,
+      "x": 940,
+      "y": 6576
+    },
+    "OrderDetail.dc.html": {
+      "h": 844,
+      "is_interactive": true,
+      "radius": 44,
+      "title": "Order detail",
+      "w": 390,
+      "x": 470,
+      "y": 5312
+    },
+    "OrderDetailFinal.dc.html": {
+      "h": 1900,
+      "is_interactive": true,
+      "radius": 44,
+      "title": "Order detail · final",
+      "w": 390,
+      "x": 5490,
+      "y": 5312
+    },
+    "OrderMenuFinal.dc.html": {
+      "h": 844,
+      "is_interactive": true,
+      "radius": 44,
+      "title": "Order ⋯ menu · final",
+      "w": 390,
+      "x": 5960,
+      "y": 5312
+    },
+    "Orders-v1.dc.html": {
+      "h": 844,
+      "is_interactive": true,
+      "radius": 44,
+      "title": "Orders · v1 (previous)",
+      "w": 390,
+      "x": 2980,
+      "y": 5312
+    },
+    "Orders.dc.html": {
+      "h": 844,
+      "is_interactive": true,
+      "radius": 44,
+      "title": "Orders",
+      "w": 390,
+      "x": 0,
+      "y": 5312
+    },
+    "PowerPad.dc.html": {
+      "h": 844,
+      "radius": 44,
+      "title": "Power entry sheet",
+      "w": 390,
+      "x": 1410,
+      "y": 6576
+    },
+    "Prescriptions.dc.html": {
+      "h": 844,
+      "is_interactive": true,
+      "radius": 44,
+      "title": "Prescriptions",
+      "w": 390,
+      "x": 0,
+      "y": 6576
+    },
+    "Profile.dc.html": {
+      "h": 844,
+      "radius": 44,
+      "title": "Profile",
+      "w": 390,
+      "x": 470,
+      "y": 7840
+    },
+    "RxDetail.dc.html": {
+      "h": 844,
+      "radius": 44,
+      "title": "Prescription detail",
+      "w": 390,
+      "x": 470,
+      "y": 6576
+    },
+    "Settings.dc.html": {
+      "h": 844,
+      "is_interactive": true,
+      "radius": 44,
+      "title": "Settings",
+      "w": 390,
+      "x": 0,
+      "y": 7840
+    },
+    "ShopDetails.dc.html": {
+      "h": 844,
+      "radius": 44,
+      "title": "Shop details",
+      "w": 390,
+      "x": 940,
+      "y": 7840
+    },
+    "ShopSetup.dc.html": {
+      "h": 844,
+      "radius": 44,
+      "title": "Shop setup",
+      "w": 390,
+      "x": 940,
+      "y": 1520
+    },
+    "SideMenuFinal.dc.html": {
+      "h": 844,
+      "is_interactive": true,
+      "radius": 44,
+      "title": "Side menu · final",
+      "w": 390,
+      "x": 4080,
+      "y": 2784
+    },
+    "TakePayment.dc.html": {
+      "h": 844,
+      "radius": 44,
+      "title": "Take payment",
+      "w": 390,
+      "x": 1410,
+      "y": 5312
+    },
+    "TakePaymentFinal.dc.html": {
+      "h": 844,
+      "is_interactive": true,
+      "radius": 44,
+      "title": "Take payment · final",
+      "w": 390,
+      "x": 6430,
+      "y": 5312
+    },
+    "Today-v1.dc.html": {
+      "h": 844,
+      "is_interactive": true,
+      "radius": 44,
+      "title": "Today · v1 (previous)",
+      "w": 390,
+      "x": 2040,
+      "y": 2784
+    },
+    "Today.dc.html": {
+      "h": 844,
+      "is_interactive": true,
+      "radius": 44,
+      "title": "Home",
+      "w": 390,
+      "x": 0,
+      "y": 2784
+    },
+    "TodayDark-v1.dc.html": {
+      "h": 844,
+      "is_interactive": true,
+      "radius": 44,
+      "title": "Today dark · v1 (previous)",
+      "w": 390,
+      "x": 2510,
+      "y": 2784
+    },
+    "TodayDark.dc.html": {
+      "h": 844,
+      "is_interactive": true,
+      "radius": 44,
+      "title": "Home · dark",
+      "w": 390,
+      "x": 470,
+      "y": 2784
+    },
+    "Trash.dc.html": {
+      "h": 844,
+      "radius": 44,
+      "title": "Trash",
+      "w": 390,
+      "x": 1410,
+      "y": 7840
+    },
+    "TwinLensColors.dc.html": {
+      "h": 1540,
+      "title": "Twin lens 5 & 7 · colours",
+      "w": 1880,
+      "x": 4080,
+      "y": 12476
+    },
+    "TwinLensOptions.dc.html": {
+      "h": 1660,
+      "title": "Twin lens · variations",
+      "w": 1880,
+      "x": 2040,
+      "y": 12476
+    },
+    "VerifyEmail.dc.html": {
+      "h": 844,
+      "radius": 44,
+      "title": "Verify email",
+      "w": 390,
+      "x": 470,
+      "y": 1520
+    },
+    "Welcome.dc.html": {
+      "h": 844,
+      "is_interactive": true,
+      "radius": 44,
+      "title": "Welcome",
+      "w": 390,
+      "x": 0,
+      "y": 1520
+    }
+  },
+  "createdOnFiles": {
+    "at": "2026-12-08T10:20:00Z",
+    "v": 1
+  },
+  "designSystems": [],
+  "launch": {
+    "view": "canvas"
+  },
+  "noteOrder": [
+    "row0",
+    "row1",
+    "row2",
+    "row3",
+    "row4",
+    "row5",
+    "row6",
+    "finalHome",
+    "finalOrders",
+    "newOrderRedo",
+    "logoOptions"
+  ],
+  "notes": {
+    "finalHome": {
+      "kind": "title1",
+      "maxW": 860,
+      "text": "Final",
+      "w": 240,
+      "x": 3610,
+      "y": 2524
+    },
+    "finalOrders": {
+      "kind": "title1",
+      "maxW": 4620,
+      "text": "Final",
+      "w": 240,
+      "x": 3610,
+      "y": 5052
+    },
+    "logoOptions": {
+      "kind": "title1",
+      "maxW": 1880,
+      "text": "Logo",
+      "w": 240,
+      "x": 0,
+      "y": 12216
+    },
+    "newOrderRedo": {
+      "kind": "title1",
+      "maxW": 1800,
+      "text": "New order · compact redesign",
+      "w": 240,
+      "x": 0,
+      "y": 8944
+    },
+    "row0": {
+      "kind": "title1",
+      "maxW": 1760,
+      "text": "Design language",
+      "w": 240,
+      "x": 0,
+      "y": -260
+    },
+    "row1": {
+      "kind": "title1",
+      "maxW": 1800,
+      "text": "Welcome",
+      "w": 240,
+      "x": 0,
+      "y": 1260
+    },
+    "row2": {
+      "kind": "title1",
+      "maxW": 3370,
+      "text": "Home",
+      "w": 240,
+      "x": 0,
+      "y": 2524
+    },
+    "row3": {
+      "kind": "title1",
+      "maxW": 1960,
+      "text": "Customers",
+      "w": 240,
+      "x": 0,
+      "y": 3788
+    },
+    "row4": {
+      "kind": "title1",
+      "maxW": 3370,
+      "text": "Orders & Bills",
+      "w": 240,
+      "x": 0,
+      "y": 5052
+    },
+    "row5": {
+      "kind": "title1",
+      "maxW": 1800,
+      "text": "Prescriptions",
+      "w": 240,
+      "x": 0,
+      "y": 6316
+    },
+    "row6": {
+      "kind": "title1",
+      "maxW": 2740,
+      "text": "Settings & Account",
+      "w": 240,
+      "x": 0,
+      "y": 7580
+    }
+  },
+  "order": [
+    "Main.dc.html",
+    "Welcome.dc.html",
+    "VerifyEmail.dc.html",
+    "ShopSetup.dc.html",
+    "AppLock.dc.html",
+    "Today.dc.html",
+    "TodayDark.dc.html",
+    "MoreSheet.dc.html",
+    "Calculator.dc.html",
+    "Customers.dc.html",
+    "CustomerProfile.dc.html",
+    "CustomerForm.dc.html",
+    "Orders.dc.html",
+    "OrderDetail.dc.html",
+    "NewOrder.dc.html",
+    "TakePayment.dc.html",
+    "Bills.dc.html",
+    "BillPaid.dc.html",
+    "Prescriptions.dc.html",
+    "RxDetail.dc.html",
+    "NewRx.dc.html",
+    "PowerPad.dc.html",
+    "Settings.dc.html",
+    "Profile.dc.html",
+    "ShopDetails.dc.html",
+    "Trash.dc.html",
+    "DeleteShop.dc.html",
+    "About.dc.html",
+    "Today-v1.dc.html",
+    "TodayDark-v1.dc.html",
+    "MoreSheet-v1.dc.html",
+    "Customers-v1.dc.html",
+    "Orders-v1.dc.html",
+    "HomeFinal.dc.html",
+    "SideMenuFinal.dc.html",
+    "NewOrderFinal.dc.html",
+    "NewOrderNewPower.dc.html",
+    "NewOrderNoPower.dc.html",
+    "AddItemFinal.dc.html",
+    "OrderDetailFinal.dc.html",
+    "OrderMenuFinal.dc.html",
+    "TakePaymentFinal.dc.html",
+    "DeliverFinal.dc.html",
+    "BillPaidFinal.dc.html",
+    "BillUnpaidFinal.dc.html",
+    "NewOrderCurrent.dc.html",
+    "NewOrderCompactDark.dc.html",
+    "NewOrderCompactLight.dc.html",
+    "NewOrderDetailsOpen.dc.html",
+    "LogoOptions.dc.html",
+    "TwinLensOptions.dc.html",
+    "TwinLensColors.dc.html"
+  ],
+  "pages": [],
+  "title": "OptiBook — Premium Redesign"
+}

@@ -3,12 +3,14 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../core/clarity.dart';
+import '../../core/contact_picker.dart';
 import '../../core/motion.dart';
-import '../../core/theme.dart';
 import '../../data/models/customer.dart';
 import '../../data/providers.dart';
 import '../../data/repositories/repositories.dart';
-import '../../widgets/common.dart';
+import '../../widgets/clarity_page.dart';
+import '../../widgets/common.dart' show ClarityAlert, UnsavedChangesGuard, friendlyError, toast;
 import '../../widgets/person_fields.dart';
 
 /// Create (customerId == null) or edit a customer. Pops with the saved [Customer].
@@ -78,7 +80,8 @@ class _CustomerFormScreenState extends ConsumerState<CustomerFormScreen> {
 
   /// The form's contents when it opened, to tell whether anything changed since.
   String? _initial;
-  String _signature() => [_name, _mobile, _alt, _age, _dob, _city, _address, _notes].map((c) => c.text.trim()).join('|') + _gender;
+  String _signature() =>
+      [_name, _mobile, _alt, _age, _dob, _city, _address, _notes].map((c) => c.text.trim()).join('|') + _gender;
   bool _hasChanges() => _initial != null && _signature() != _initial;
 
   @override
@@ -108,13 +111,11 @@ class _CustomerFormScreenState extends ConsumerState<CustomerFormScreen> {
     if (clash != null && clash.id != _existing?.id && mounted) {
       final open = await showDialog<bool>(
         context: context,
-        builder: (ctx) => AlertDialog(
-          title: const Text('Number already saved'),
-          content: Text('$mobile belongs to ${clash.name}. Open their profile instead?'),
-          actions: [
-            TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Save anyway')),
-            TextButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Open profile')),
-          ],
+        builder: (ctx) => ClarityAlert(
+          title: 'Number already saved',
+          message: '$mobile belongs to ${clash.name}. Open their profile instead?',
+          action: 'Open profile',
+          cancel: 'Save anyway',
         ),
       );
       if (open == null) return;
@@ -146,33 +147,55 @@ class _CustomerFormScreenState extends ConsumerState<CustomerFormScreen> {
     context.pop(saved);
   }
 
+  /// Fills the mobile (and the name, if empty) from the phone's contacts.
+  Future<void> _fromContacts() async {
+    try {
+      final picked = await pickPhoneContact();
+      if (picked == null || !mounted) return;
+      if (picked.mobile.length != 10) {
+        toast(context, 'That contact’s number isn’t a 10-digit mobile number. Check it below.');
+      }
+      setState(() {
+        _mobile.text = picked.mobile;
+        if (_name.text.trim().isEmpty) _name.text = picked.name;
+      });
+      Motion.tick();
+    } on MissingPluginException {
+      // An app hot-restarted from a build made before the contact chooser existed.
+      if (mounted) toast(context, 'Contacts need a fresh install of the app. Close it and run it again.');
+    } on PlatformException {
+      if (mounted) toast(context, 'Couldn’t open your contacts on this phone.');
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
+    final c = Clarity.of(context);
     final digits = [FilteringTextInputFormatter.digitsOnly];
-    final page = PageScaffold(
-      title: widget.customerId == null ? 'New customer' : 'Edit customer',
-      large: false,
-      bottomBar: _loading
-          ? null
-          : BottomActionBar(
-              child: FilledButton(
+    const gap = SizedBox(height: 10);
+    final page = ClarityInputs(
+      child: ClarityPage(
+        title: widget.customerId == null ? 'New customer' : 'Edit customer',
+        bottom: _loading
+            ? null
+            : ClarityButton(
+                label: widget.customerId == null ? 'Save customer' : 'Save changes',
+                busy: _saving,
                 onPressed: _saving ? null : _save,
-                child: _saving
-                    ? const SizedBox(width: 20, height: 20, child: CircularProgressIndicator(strokeWidth: 2))
-                    : Text(widget.customerId == null ? 'Save customer' : 'Save changes'),
               ),
-            ),
-      slivers: [
-        if (_loading)
-          const SliverToBoxAdapter(child: Padding(padding: EdgeInsets.all(48), child: Center(child: CircularProgressIndicator(strokeWidth: 2))))
-        else
-          PagePad(
-            top: Space.sm, // room for the first field's floating label
-            child: Form(
+        children: [
+          if (_loading)
+            const Padding(
+              padding: EdgeInsets.all(48),
+              child: Center(child: CircularProgressIndicator(strokeWidth: 2)),
+            )
+          else
+            Form(
               key: _form,
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
+                  const ClaritySectionLabel('Contact', top: 16),
                   TextFormField(
                     controller: _name,
                     autofocus: widget.customerId == null,
@@ -180,28 +203,51 @@ class _CustomerFormScreenState extends ConsumerState<CustomerFormScreen> {
                     textInputAction: TextInputAction.next,
                     autofillHints: const [AutofillHints.name],
                     inputFormatters: [LengthLimitingTextInputFormatter(100)],
+                    style: inter(17, c.ink),
                     decoration: const InputDecoration(labelText: 'Full name *'),
                     validator: (v) => (v == null || v.trim().length < 2) ? 'Enter the customer’s name' : null,
                   ),
-                  const SizedBox(height: Space.md),
+                  gap,
                   TextFormField(
                     controller: _mobile,
                     keyboardType: TextInputType.phone,
                     textInputAction: TextInputAction.next,
                     autofillHints: const [AutofillHints.telephoneNumberNational],
                     inputFormatters: [...digits, LengthLimitingTextInputFormatter(10)],
-                    style: const TextStyle(fontFeatures: tabular),
-                    decoration: const InputDecoration(labelText: 'Mobile number', prefixText: '+91  '),
+                    style: inter(17, c.ink).copyWith(fontFeatures: clarityTabular),
+                    decoration: InputDecoration(
+                      labelText: 'Mobile number',
+                      prefixText: '+91  ',
+                      suffixIcon: canPickContacts
+                          ? IconButton(
+                              tooltip: 'Pick from contacts',
+                              onPressed: _fromContacts,
+                              icon: Icon(Icons.contacts_outlined, color: c.accentText),
+                            )
+                          : null,
+                    ),
                     validator: (v) {
                       final d = (v ?? '').trim();
-                      return d.isEmpty || d.length == 10 ? null : 'A mobile number has 10 digits. Check it, or leave it empty.';
+                      return d.isEmpty || d.length == 10
+                          ? null
+                          : 'A mobile number has 10 digits. Check it, or leave it empty.';
                     },
                   ),
-                  const SizedBox(height: Space.md),
+                  const ClaritySectionLabel('About'),
                   DobAgeFields(dob: _dob, age: _age),
-                  const SizedBox(height: Space.lg),
-                  SexField(value: _gender, onChanged: (v) => setState(() => _gender = v)),
-                  const SizedBox(height: Space.lg),
+                  const SizedBox(height: 16),
+                  Padding(
+                    padding: const EdgeInsets.only(left: 4, bottom: 8),
+                    child: Text('Sex', style: inter(14, c.secondary, weight: FontWeight.w600)),
+                  ),
+                  ClaritySegmented<String>(
+                    values: kGenderLabels.keys.toList(),
+                    selected: _gender,
+                    label: (v) => kGenderLabels[v]!,
+                    // Tapping the chosen one again clears it.
+                    onChanged: (v) => setState(() => _gender = _gender == v ? '' : v),
+                  ),
+                  const ClaritySectionLabel('Address'),
                   TextFormField(
                     controller: _address,
                     minLines: 1,
@@ -209,20 +255,22 @@ class _CustomerFormScreenState extends ConsumerState<CustomerFormScreen> {
                     maxLength: 500,
                     keyboardType: TextInputType.streetAddress,
                     textCapitalization: TextCapitalization.words,
+                    style: inter(17, c.ink),
                     decoration: const InputDecoration(
                       labelText: 'Address',
                       hintText: 'House, street, area',
                       counterText: '',
                     ),
                   ),
-                  const SizedBox(height: Space.md),
+                  gap,
                   TextFormField(
                     controller: _city,
                     textCapitalization: TextCapitalization.words,
                     inputFormatters: [LengthLimitingTextInputFormatter(60)],
+                    style: inter(17, c.ink),
                     decoration: const InputDecoration(labelText: 'City'),
                   ),
-                  const SizedBox(height: Space.lg),
+                  const SizedBox(height: 16),
                   // Optional details stay folded away until needed.
                   AnimatedSize(
                     duration: Motion.medium,
@@ -232,18 +280,21 @@ class _CustomerFormScreenState extends ConsumerState<CustomerFormScreen> {
                         ? Column(
                             crossAxisAlignment: CrossAxisAlignment.stretch,
                             children: [
+                              const ClaritySectionLabel('More', top: 10),
                               TextFormField(
                                 controller: _alt,
                                 keyboardType: TextInputType.phone,
                                 inputFormatters: [...digits, LengthLimitingTextInputFormatter(10)],
+                                style: inter(17, c.ink).copyWith(fontFeatures: clarityTabular),
                                 decoration: const InputDecoration(labelText: 'Alternate mobile'),
                               ),
-                              const SizedBox(height: Space.md),
+                              gap,
                               TextFormField(
                                 controller: _notes,
                                 maxLines: 3,
                                 maxLength: 500,
                                 textCapitalization: TextCapitalization.sentences,
+                                style: inter(17, c.ink),
                                 decoration: const InputDecoration(
                                   labelText: 'Private notes',
                                   helperText: 'Only visible to you, e.g. prefers thin lenses',
@@ -255,6 +306,10 @@ class _CustomerFormScreenState extends ConsumerState<CustomerFormScreen> {
                             alignment: Alignment.centerLeft,
                             child: TextButton.icon(
                               onPressed: () => setState(() => _more = true),
+                              style: TextButton.styleFrom(
+                                foregroundColor: c.accentText,
+                                textStyle: inter(15, c.accentText, weight: FontWeight.w600),
+                              ),
                               icon: const Icon(Icons.add_rounded, size: 20),
                               label: const Text('Another mobile and private notes'),
                             ),
@@ -263,8 +318,8 @@ class _CustomerFormScreenState extends ConsumerState<CustomerFormScreen> {
                 ],
               ),
             ),
-          ),
-      ],
+        ],
+      ),
     );
     return UnsavedChangesGuard(hasChanges: _hasChanges, child: page);
   }

@@ -1,0 +1,87 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Side menu</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&amp;display=swap" rel="stylesheet">
+<style>
+body{margin:0;font-family:Inter,system-ui,sans-serif;-webkit-font-smoothing:antialiased;color:#111114}
+*{box-sizing:border-box}
+a{color:#1E4FD8;text-decoration:none}a:hover{color:#163DAA}
+button{font:inherit;cursor:pointer}
+</style>
+</helmet>
+<div style="width:390px;height:844px;background:#F5F5F2;position:relative;overflow:hidden">
+  <div style="padding:16px 20px 0" aria-hidden="true">
+    <div style="height:44px"></div>
+    <div style="font-size:15px;color:#5E5E66;margin-top:4px">Tuesday, 8 December</div>
+    <div style="font-size:32px;font-weight:700;letter-spacing:-1px;margin-top:2px">Drishti Opticals</div>
+    <div style="margin-top:56px;height:178px;border-radius:22px;background:#FFFFFF"></div>
+    <div style="margin-top:46px;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px"><div style="height:120px;border-radius:18px;background:#FFFFFF"></div><div style="height:120px;border-radius:18px;background:#FFFFFF"></div><div style="height:120px;border-radius:18px;background:#FFFFFF"></div></div>
+  </div>
+  <a href="Today.dc.html" aria-label="Close menu" style="position:absolute;inset:0;background:rgba(17,17,20,.34)"></a>
+
+  <nav aria-label="Menu" style="position:absolute;left:0;top:0;bottom:0;width:308px;background:#F5F5F2;border-radius:0 28px 28px 0;box-shadow:10px 0 40px rgba(17,17,20,.18);padding:20px 16px 28px;display:flex;flex-direction:column">
+    <a href="Profile.dc.html" style="display:flex;align-items:center;gap:14px;padding:12px 8px 20px;color:#111114">
+      <div style="width:56px;height:56px;border-radius:28px;background:#111114;color:#FFFFFF;font-size:20px;font-weight:600;display:flex;align-items:center;justify-content:center">NS</div>
+      <div style="flex:1;min-width:0"><div style="font-size:18px;font-weight:600;letter-spacing:-0.2px">Neha Sharma</div><div style="font-size:14px;color:#5E5E66;margin-top:2px">Drishti Opticals</div></div>
+    </a>
+
+    <div style="background:#FFFFFF;border-radius:18px">
+      <a href="Prescriptions.dc.html" style="display:flex;align-items:center;gap:14px;padding:13px 14px;color:#111114">
+        <div style="width:32px;height:32px;border-radius:9px;background:#1E4FD8;display:flex;align-items:center;justify-content:center"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#FFFFFF" stroke-width="2" aria-hidden="true"><circle cx="7" cy="13" r="4"/><circle cx="17" cy="13" r="4"/><path d="M11 13h2"/></svg></div>
+        <span style="flex:1;font-size:16px">Prescriptions</span>
+        <svg width="8" height="14" viewBox="0 0 8 14" fill="none" stroke="#B4B4BA" stroke-width="2" aria-hidden="true"><path d="M1 1l6 6-6 6"/></svg></a>
+      <div style="height:1px;background:#ECECE8;margin-left:60px"></div>
+      <button style="width:100%;border:0;background:transparent;display:flex;align-items:center;gap:14px;padding:13px 14px;color:#111114;text-align:left">
+        <div style="width:32px;height:32px;border-radius:9px;background:#137A4B;display:flex;align-items:center;justify-content:center"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#FFFFFF" stroke-width="2" stroke-linejoin="round" aria-hidden="true"><path d="M3 12V4h8l10 10-8 8z"/><circle cx="7.5" cy="8.5" r="1.4"/></svg></div>
+        <span style="flex:1;font-size:16px">Price list</span>
+        <svg width="8" height="14" viewBox="0 0 8 14" fill="none" stroke="#B4B4BA" stroke-width="2" aria-hidden="true"><path d="M1 1l6 6-6 6"/></svg></button>
+      <div style="height:1px;background:#ECECE8;margin-left:60px"></div>
+      <a href="Calculator.dc.html" style="display:flex;align-items:center;gap:14px;padding:13px 14px;color:#111114">
+        <div style="width:32px;height:32px;border-radius:9px;background:#3E3E45;display:flex;align-items:center;justify-content:center"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#FFFFFF" stroke-width="2" stroke-linecap="round" aria-hidden="true"><rect x="5" y="3" width="14" height="18" rx="3"/><path d="M8.5 7.5h7M9 12h.01M12 12h.01M15 12h.01M9 16h.01M12 16h.01M15 16h.01"/></svg></div>
+        <span style="flex:1;font-size:16px">Power calculator</span>
+        <svg width="8" height="14" viewBox="0 0 8 14" fill="none" stroke="#B4B4BA" stroke-width="2" aria-hidden="true"><path d="M1 1l6 6-6 6"/></svg></a>
+    </div>
+
+    <div style="margin-top:16px;background:#FFFFFF;border-radius:18px">
+      <a href="Profile.dc.html" style="display:flex;align-items:center;gap:14px;padding:13px 14px;color:#111114">
+        <div style="width:32px;height:32px;border-radius:9px;background:#B4651F;display:flex;align-items:center;justify-content:center"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#FFFFFF" stroke-width="2" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M4 21c1.5-4 4.5-6 8-6s6.5 2 8 6"/></svg></div>
+        <span style="flex:1;font-size:16px">Profile</span>
+        <svg width="8" height="14" viewBox="0 0 8 14" fill="none" stroke="#B4B4BA" stroke-width="2" aria-hidden="true"><path d="M1 1l6 6-6 6"/></svg></a>
+      <div style="height:1px;background:#ECECE8;margin-left:60px"></div>
+      <a href="Settings.dc.html" style="display:flex;align-items:center;gap:14px;padding:13px 14px;color:#111114">
+        <div style="width:32px;height:32px;border-radius:9px;background:#6B6B73;display:flex;align-items:center;justify-content:center"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#FFFFFF" stroke-width="2" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M4.9 4.9l2.1 2.1M17 17l2.1 2.1M2 12h3M19 12h3M4.9 19.1L7 17M17 7l2.1-2.1"/></svg></div>
+        <span style="flex:1;font-size:16px">Settings</span>
+        <svg width="8" height="14" viewBox="0 0 8 14" fill="none" stroke="#B4B4BA" stroke-width="2" aria-hidden="true"><path d="M1 1l6 6-6 6"/></svg></a>
+      <div style="height:1px;background:#ECECE8;margin-left:60px"></div>
+      <a href="About.dc.html" style="display:flex;align-items:center;gap:14px;padding:13px 14px;color:#111114">
+        <div style="width:32px;height:32px;border-radius:9px;background:#111114;display:flex;align-items:center;justify-content:center"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#FFFFFF" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 11v6M12 7.5h.01"/></svg></div>
+        <span style="flex:1;font-size:16px">About us</span>
+        <svg width="8" height="14" viewBox="0 0 8 14" fill="none" stroke="#B4B4BA" stroke-width="2" aria-hidden="true"><path d="M1 1l6 6-6 6"/></svg></a>
+    </div>
+
+    <div style="flex:1"></div>
+    <div style="display:flex;align-items:center;gap:10px;padding:0 8px">
+      <div style="width:8px;height:8px;border-radius:4px;background:#137A4B"></div>
+      <span style="flex:1;font-size:14px;color:#5E5E66">All changes saved</span>
+    </div>
+    <div style="display:flex;align-items:center;gap:10px;padding:14px 8px 0">
+      <div style="width:28px;height:28px;border-radius:8px;background:#111114;display:flex;align-items:center;justify-content:center"><svg width="18" height="18" viewBox="0 0 32 32" fill="none" stroke="#FFFFFF" stroke-width="2.6" aria-hidden="true"><circle cx="10" cy="17" r="6"/><circle cx="22" cy="17" r="6"/></svg></div>
+      <span style="font-size:14px;font-weight:600">OptiBook</span><span style="font-size:13px;color:#5E5E66">1.0.0</span>
+    </div>
+  </nav>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":390,"height":844}}'>
+class Component extends DCLogic {
+  renderVals() { return {}; }
+}
+</script>
+</body>
+</html>

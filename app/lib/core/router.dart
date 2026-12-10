@@ -1,4 +1,3 @@
-import 'package:flutter/services.dart' show SystemUiOverlayStyle;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
@@ -145,44 +144,13 @@ class _Shell extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final t = context.tokens;
-    final dark = Theme.of(context).brightness == Brightness.dark;
     return Scaffold(
       key: shellScaffoldKey,
       drawer: const AppMenu(),
       // Opened only from each tab's ☰ button: an edge swipe would fight with the back gesture.
       drawerEnableOpenDragGesture: false,
-      // The app's name, fixed above every tab; each tab's own title sits below it.
-      // A solid brand band in the accent colour, running up behind the status bar.
-      appBar: AppBar(
-        automaticallyImplyLeading: false, // The ☰ is on Home's own row, not here.
-        centerTitle: true,
-        toolbarHeight: 52,
-        backgroundColor: t.accent,
-        foregroundColor: t.onAccent,
-        surfaceTintColor: Colors.transparent,
-        scrolledUnderElevation: 0,
-        // Status-bar icons that read on the band: light on navy, dark on the pale dark-mode accent.
-        systemOverlayStyle: dark ? SystemUiOverlayStyle.dark : SystemUiOverlayStyle.light,
-        title: Semantics(
-          header: true,
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Icon(Icons.remove_red_eye_rounded, size: 20, color: t.onAccent),
-              const SizedBox(width: Space.sm),
-              Text(
-                'OPTIBOOK',
-                style: context.text.titleMedium?.copyWith(
-                  color: t.onAccent,
-                  fontWeight: FontWeight.w800,
-                  letterSpacing: 3,
-                ),
-              ),
-            ],
-          ),
-        ),
-      ),
+      drawerScrimColor: const Color(0x57111114),
+      // Each tab draws its own header (☰, its buttons and its title).
       body: shell,
       // Pages scroll on under the bar, so a blurred bar has something to
       // show through it. Scaffold adds the bar's height to the pages' bottom
@@ -201,8 +169,8 @@ class _Shell extends StatelessWidget {
             },
             destinations: const [
               NavigationDestination(
-                icon: Icon(Icons.space_dashboard_outlined),
-                selectedIcon: Icon(Icons.space_dashboard_rounded),
+                icon: Icon(Icons.home_outlined),
+                selectedIcon: Icon(Icons.home_rounded),
                 label: 'Home',
               ),
               NavigationDestination(

@@ -1,6 +1,8 @@
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
+import 'clarity.dart';
+
 /// Semantic colour tokens. Screens use these, never raw hex values.
 @immutable
 class AppTokens extends ThemeExtension<AppTokens> {
@@ -143,16 +145,20 @@ const tabular = [FontFeature.tabularFigures()];
 
 ThemeData buildTheme(Brightness brightness) {
   final t = brightness == Brightness.light ? AppTokens.light : AppTokens.dark;
+  // The redesign's colours, for the parts every screen shares (bars, dialogs, sheets).
+  final c = brightness == Brightness.light ? Clarity.light : Clarity.dark;
+  TextStyle inter(double size, Color color, [FontWeight weight = FontWeight.w400, double? height]) =>
+      TextStyle(fontFamily: 'Inter', fontSize: size, fontWeight: weight, color: color, height: height);
   final scheme = ColorScheme(
     brightness: brightness,
-    primary: t.accent,
-    onPrimary: t.onAccent,
-    primaryContainer: t.accentSoft,
-    onPrimaryContainer: t.accent,
-    secondary: t.accent,
-    onSecondary: t.onAccent,
-    secondaryContainer: t.accentSoft,
-    onSecondaryContainer: t.accent,
+    primary: c.accent,
+    onPrimary: c.onAccent,
+    primaryContainer: c.accentSoft,
+    onPrimaryContainer: c.accentText,
+    secondary: c.accent,
+    onSecondary: c.onAccent,
+    secondaryContainer: c.accentSoft,
+    onSecondaryContainer: c.accentText,
     error: t.danger,
     onError: t.surface,
     surface: t.surface,
@@ -261,7 +267,7 @@ ThemeData buildTheme(Brightness brightness) {
     ),
     textButtonTheme: TextButtonThemeData(
       style: TextButton.styleFrom(
-        foregroundColor: t.accent,
+        foregroundColor: c.accentText,
         minimumSize: const Size(48, 44),
         textStyle: textTheme.labelLarge?.copyWith(fontSize: 14.5),
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(Radii.sm)),
@@ -298,8 +304,12 @@ ThemeData buildTheme(Brightness brightness) {
         minimumSize: const WidgetStatePropertyAll(Size(48, 44)),
         side: WidgetStatePropertyAll(BorderSide(color: t.border)),
         textStyle: WidgetStatePropertyAll(textTheme.labelMedium?.copyWith(fontWeight: FontWeight.w600)),
-        backgroundColor: WidgetStateProperty.resolveWith((s) => s.contains(WidgetState.selected) ? t.accentSoft : t.surface),
-        foregroundColor: WidgetStateProperty.resolveWith((s) => s.contains(WidgetState.selected) ? t.accent : t.textSecondary),
+        backgroundColor: WidgetStateProperty.resolveWith(
+          (s) => s.contains(WidgetState.selected) ? t.accentSoft : t.surface,
+        ),
+        foregroundColor: WidgetStateProperty.resolveWith(
+          (s) => s.contains(WidgetState.selected) ? t.accent : t.textSecondary,
+        ),
         shape: WidgetStatePropertyAll(RoundedRectangleBorder(borderRadius: BorderRadius.circular(Radii.md))),
       ),
       selectedIcon: const Icon(Icons.check, size: 16),
@@ -310,54 +320,63 @@ ThemeData buildTheme(Brightness brightness) {
       surfaceTintColor: Colors.transparent,
       elevation: 0,
       height: 64,
-      indicatorColor: t.accentSoft,
+      // No pill behind the chosen tab: its filled icon and blue label say it.
+      indicatorColor: Colors.transparent,
       indicatorShape: const StadiumBorder(),
+      overlayColor: WidgetStatePropertyAll(c.accent.withValues(alpha: 0.06)),
       labelBehavior: NavigationDestinationLabelBehavior.alwaysShow,
       iconTheme: WidgetStateProperty.resolveWith(
-        (s) => IconThemeData(size: 22, color: s.contains(WidgetState.selected) ? t.accent : t.textTertiary),
+        (s) => IconThemeData(size: 24, color: s.contains(WidgetState.selected) ? c.accentText : c.secondary),
       ),
       labelTextStyle: WidgetStateProperty.resolveWith(
-        (s) => textTheme.labelSmall!.copyWith(
-          letterSpacing: 0.1,
-          fontSize: 12,
-          color: s.contains(WidgetState.selected) ? t.accent : t.textTertiary,
-        ),
+        (s) => s.contains(WidgetState.selected)
+            ? inter(11.5, c.accentText, FontWeight.w600)
+            : inter(11.5, c.secondary, FontWeight.w500),
       ),
     ),
     bottomSheetTheme: BottomSheetThemeData(
-      backgroundColor: t.surface,
+      backgroundColor: c.surface,
       surfaceTintColor: Colors.transparent,
-      modalBackgroundColor: t.surface,
+      modalBackgroundColor: c.surface,
       showDragHandle: true,
-      dragHandleColor: t.border,
-      shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(20))),
+      dragHandleColor: c.track,
+      shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(CRadius.sheet))),
     ),
     dialogTheme: DialogThemeData(
-      backgroundColor: t.surface,
+      backgroundColor: c.surface,
       surfaceTintColor: Colors.transparent,
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
-      titleTextStyle: textTheme.titleLarge,
-      contentTextStyle: textTheme.bodyMedium,
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
+      titleTextStyle: inter(19, c.ink, FontWeight.w700),
+      contentTextStyle: inter(15, c.secondary, FontWeight.w400, 1.45),
+      actionsPadding: const EdgeInsets.fromLTRB(16, 4, 16, 14),
+      insetPadding: const EdgeInsets.symmetric(horizontal: 28, vertical: 24),
     ),
     snackBarTheme: SnackBarThemeData(
       backgroundColor: brightness == Brightness.light ? const Color(0xFF1F2226) : const Color(0xFFECEDEF),
-      contentTextStyle: textTheme.bodyMedium?.copyWith(
-          color: brightness == Brightness.light ? Colors.white : const Color(0xFF17181B)),
+      contentTextStyle: inter(
+        15,
+        brightness == Brightness.light ? Colors.white : const Color(0xFF17181B),
+        FontWeight.w500,
+      ),
+      actionTextColor: brightness == Brightness.light ? const Color(0xFF8AAAFF) : c.accent,
       behavior: SnackBarBehavior.floating,
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(Radii.md)),
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
       elevation: 0,
     ),
     popupMenuTheme: PopupMenuThemeData(
-      color: t.surface,
+      color: c.surface,
       surfaceTintColor: Colors.transparent,
-      elevation: 3,
-      textStyle: textTheme.bodyLarge,
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(Radii.md), side: BorderSide(color: t.border)),
+      elevation: 6,
+      shadowColor: c.shadow.withValues(alpha: 0.3),
+      textStyle: inter(16, c.ink),
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(CRadius.card)),
     ),
     checkboxTheme: CheckboxThemeData(
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(5)),
       side: BorderSide(color: t.textTertiary, width: 1.5),
-      fillColor: WidgetStateProperty.resolveWith((s) => s.contains(WidgetState.selected) ? t.accent : Colors.transparent),
+      fillColor: WidgetStateProperty.resolveWith(
+        (s) => s.contains(WidgetState.selected) ? c.accent : Colors.transparent,
+      ),
     ),
     listTileTheme: ListTileThemeData(
       iconColor: t.textSecondary,
@@ -366,17 +385,23 @@ ThemeData buildTheme(Brightness brightness) {
       contentPadding: const EdgeInsets.symmetric(horizontal: Space.lg),
       minVerticalPadding: 12,
     ),
-    progressIndicatorTheme: ProgressIndicatorThemeData(color: t.accent, linearTrackColor: t.surfaceMuted),
+    progressIndicatorTheme: ProgressIndicatorThemeData(color: c.accent, linearTrackColor: c.track),
     datePickerTheme: DatePickerThemeData(
-      backgroundColor: t.surface,
+      backgroundColor: c.surface,
       surfaceTintColor: Colors.transparent,
-      headerBackgroundColor: t.surface,
-      headerForegroundColor: t.text,
+      headerBackgroundColor: c.surface,
+      headerForegroundColor: c.ink,
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
+      rangePickerBackgroundColor: c.surface,
+      rangePickerSurfaceTintColor: Colors.transparent,
+      rangeSelectionBackgroundColor: c.accentSoft,
+    ),
+    timePickerTheme: TimePickerThemeData(
+      backgroundColor: c.surface,
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
     ),
     pageTransitionsTheme: const PageTransitionsTheme(
-      builders: {
-        TargetPlatform.android: FadeForwardsPageTransitionsBuilder(),
-      },
+      builders: {TargetPlatform.android: FadeForwardsPageTransitionsBuilder()},
     ),
   );
 }

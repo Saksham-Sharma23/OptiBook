@@ -3,11 +3,12 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../core/clarity.dart';
 import '../../core/motion.dart';
-import '../../core/theme.dart';
 import '../../data/models/shop.dart';
 import '../../data/providers.dart';
-import '../../widgets/common.dart';
+import '../../widgets/clarity_page.dart';
+import '../../widgets/common.dart' show UnsavedChangesGuard, friendlyError, toast;
 
 class ShopProfileScreen extends ConsumerStatefulWidget {
   const ShopProfileScreen({super.key});
@@ -33,31 +34,44 @@ class _ShopProfileScreenState extends ConsumerState<ShopProfileScreen> {
 
   /// The form's contents when it opened, to tell whether anything changed since.
   String? _initial;
-  String _signature() =>
-      [_name, _owner, _phone, _address, _gstin, _billPrefix, _rxPrefix, _footer, ..._terms].map((c) => c.text.trim()).join('|');
+  String _signature() => [
+    _name,
+    _owner,
+    _phone,
+    _address,
+    _gstin,
+    _billPrefix,
+    _rxPrefix,
+    _footer,
+    ..._terms,
+  ].map((c) => c.text.trim()).join('|');
   bool _hasChanges() => _initial != null && _signature() != _initial;
 
   @override
   void initState() {
     super.initState();
-    ref.read(settingsRepositoryProvider).get().then((s) {
-      if (!mounted) return;
-      setState(() {
-        _shop = s;
-        _name.text = s.name;
-        _owner.text = s.ownerName;
-        _phone.text = s.phone;
-        _address.text = s.address;
-        _gstin.text = s.gstin;
-        _billPrefix.text = s.billPrefix;
-        _rxPrefix.text = s.rxPrefix;
-        _footer.text = s.footer;
-        _terms = [for (final t in s.terms) TextEditingController(text: t)];
-      });
-      _initial = _signature();
-    }).catchError((Object e) {
-      if (mounted) setState(() => _loadError = e);
-    });
+    ref
+        .read(settingsRepositoryProvider)
+        .get()
+        .then((s) {
+          if (!mounted) return;
+          setState(() {
+            _shop = s;
+            _name.text = s.name;
+            _owner.text = s.ownerName;
+            _phone.text = s.phone;
+            _address.text = s.address;
+            _gstin.text = s.gstin;
+            _billPrefix.text = s.billPrefix;
+            _rxPrefix.text = s.rxPrefix;
+            _footer.text = s.footer;
+            _terms = [for (final t in s.terms) TextEditingController(text: t)];
+          });
+          _initial = _signature();
+        })
+        .catchError((Object e) {
+          if (mounted) setState(() => _loadError = e);
+        });
   }
 
   @override
@@ -84,7 +98,10 @@ class _ShopProfileScreenState extends ConsumerState<ShopProfileScreen> {
     }
   }
 
-  Future<void> _store() => ref.read(settingsRepositoryProvider).save(_shop!.copyWith(
+  Future<void> _store() => ref
+      .read(settingsRepositoryProvider)
+      .save(
+        _shop!.copyWith(
           name: _name.text.trim(),
           ownerName: _owner.text.trim(),
           phone: _phone.text.trim(),
@@ -94,118 +111,159 @@ class _ShopProfileScreenState extends ConsumerState<ShopProfileScreen> {
           rxPrefix: _rxPrefix.text.trim().toUpperCase(),
           footer: _footer.text.trim(),
           terms: _terms.map((c) => c.text.trim()).where((t) => t.isNotEmpty).toList(),
-        ));
+        ),
+      );
 
   @override
   Widget build(BuildContext context) {
-    final t = context.tokens;
+    final c = Clarity.of(context);
     String? required(String? v) => (v == null || v.trim().isEmpty) ? 'This field is required' : null;
     // Same rules as firebase/firestore.rules (settingsOk), so a save is never rejected later.
-    String? prefix(String? v) => required(v) ??
+    String? prefix(String? v) =>
+        required(v) ??
         (RegExp(r'^[A-Z0-9]{1,8}$').hasMatch(v!.trim().toUpperCase()) ? null : 'Letters and numbers only, up to 8');
     String? gstin(String? v) {
       final g = (v ?? '').trim().toUpperCase();
       return g.isEmpty || RegExp(r'^[0-9A-Z]{15}$').hasMatch(g) ? null : 'A GSTIN has 15 letters and numbers';
     }
-    List<TextInputFormatter> max(int n) => [LengthLimitingTextInputFormatter(n)];
-    const gap = SizedBox(height: Space.md);
 
-    final page = PageScaffold(
+    List<TextInputFormatter> max(int n) => [LengthLimitingTextInputFormatter(n)];
+
+    final page = ClarityPage(
+      leading: TopBarButton(label: 'Cancel', onPressed: () => Navigator.maybePop(context)),
+      actions: [TopBarButton(label: 'Save', bold: true, busy: _saving, onPressed: _shop == null ? null : _save)],
       title: 'Shop details',
-      large: false,
-      bottomBar: BottomActionBar(
-        child: FilledButton(
-          onPressed: _shop == null || _saving ? null : _save,
-          child: _saving
-              ? const SizedBox(width: 20, height: 20, child: CircularProgressIndicator(strokeWidth: 2))
-              : const Text('Save'),
-        ),
-      ),
-      slivers: [
+      children: [
         if (_shop == null)
-          SliverToBoxAdapter(
+          Padding(
+            padding: const EdgeInsets.only(top: 16),
             child: _loadError != null
-                ? EmptyState(icon: Icons.error_outline, title: 'Couldn’t load the shop details', message: friendlyError(_loadError!))
-                : const ListSkeleton(rows: 4),
+                ? ClarityNotice(danger: true, text: 'Couldn’t load the shop details. ${friendlyError(_loadError!)}')
+                : Container(
+                    height: 260,
+                    decoration: BoxDecoration(color: c.surface, borderRadius: BorderRadius.circular(CRadius.card)),
+                  ),
           )
         else
-          SliverPadding(
-            padding: const EdgeInsets.symmetric(horizontal: Space.page),
-            sliver: SliverToBoxAdapter(
-              child: Form(
-                key: _form,
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
+          Form(
+            key: _form,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                const ClaritySectionLabel('Printed on bills', top: 16),
+                ClarityGroup(
                   children: [
-                    const SectionLabel('Printed on bills', top: 0),
-                    TextFormField(controller: _name, validator: required, inputFormatters: max(100), decoration: const InputDecoration(labelText: 'Shop name *')),
-                    gap,
-                    TextFormField(controller: _owner, inputFormatters: max(100), decoration: const InputDecoration(labelText: 'Owner name')),
-                    gap,
-                    TextFormField(controller: _phone, keyboardType: TextInputType.phone, inputFormatters: max(15), decoration: const InputDecoration(labelText: 'Phone')),
-                    gap,
-                    TextFormField(controller: _address, maxLines: 2, inputFormatters: max(500), decoration: const InputDecoration(labelText: 'Address')),
-                    gap,
-                    TextFormField(
-                      controller: _gstin,
-                      textCapitalization: TextCapitalization.characters,
+                    ClarityFormField(
+                      label: 'Shop name',
+                      controller: _name,
+                      validator: required,
+                      inputFormatters: max(100),
+                      textCapitalization: TextCapitalization.words,
+                    ),
+                    ClarityFormField(
+                      label: 'Owner name',
+                      controller: _owner,
+                      inputFormatters: max(100),
+                      textCapitalization: TextCapitalization.words,
+                    ),
+                    ClarityFormField(
+                      label: 'Phone',
+                      controller: _phone,
+                      keyboardType: TextInputType.phone,
                       inputFormatters: max(15),
+                      tabular: true,
+                    ),
+                    ClarityFormField(
+                      label: 'Address',
+                      controller: _address,
+                      maxLines: 3,
+                      inputFormatters: max(500),
+                      textCapitalization: TextCapitalization.sentences,
+                    ),
+                    ClarityFormField(
+                      label: 'GSTIN',
+                      hint: 'Optional',
+                      controller: _gstin,
                       validator: gstin,
-                      decoration: const InputDecoration(labelText: 'GSTIN', helperText: 'Optional'),
+                      inputFormatters: max(15),
+                      textCapitalization: TextCapitalization.characters,
                     ),
-                    gap,
-                    TextFormField(controller: _footer, inputFormatters: max(200), decoration: const InputDecoration(labelText: 'Closing line', hintText: 'Thank you! Visit again.')),
-                    const SectionLabel('Numbering'),
-                    Row(
-                      children: [
-                        Expanded(
-                          child: TextFormField(
-                            controller: _billPrefix,
-                            validator: prefix,
-                            inputFormatters: max(8),
-                            textCapitalization: TextCapitalization.characters,
-                            decoration: const InputDecoration(labelText: 'Bill prefix', helperText: 'e.g. INV-0001'),
-                          ),
-                        ),
-                        const SizedBox(width: Space.md),
-                        Expanded(
-                          child: TextFormField(
-                            controller: _rxPrefix,
-                            validator: prefix,
-                            inputFormatters: max(8),
-                            textCapitalization: TextCapitalization.characters,
-                            decoration: const InputDecoration(labelText: 'Rx prefix', helperText: 'e.g. RX-0001'),
-                          ),
-                        ),
-                      ],
+                  ],
+                ),
+                const ClaritySectionLabel('At the end of every bill', top: 22),
+                ClarityGroup(
+                  children: [
+                    ClarityFormField(
+                      label: 'Closing line',
+                      hint: 'Thank you! Visit again.',
+                      controller: _footer,
+                      inputFormatters: max(200),
+                      textCapitalization: TextCapitalization.sentences,
                     ),
-                    SectionLabel(
-                      'Terms and conditions',
-                      trailing: TextButton(
-                        onPressed: _terms.length >= 10 ? null : () => setState(() => _terms.add(TextEditingController())),
-                        child: const Text('Add'),
-                      ),
+                  ],
+                ),
+                const ClaritySectionLabel('Numbering', top: 22),
+                ClarityGroup(
+                  children: [
+                    ClarityFormField(
+                      label: 'Bill prefix',
+                      helper:
+                          'Bills read ${_billPrefix.text.trim().isEmpty ? 'INV' : _billPrefix.text.trim().toUpperCase()}-0001',
+                      controller: _billPrefix,
+                      validator: prefix,
+                      inputFormatters: max(8),
+                      textCapitalization: TextCapitalization.characters,
+                      onChanged: (_) => setState(() {}),
                     ),
-                    for (var i = 0; i < _terms.length; i++)
-                      Padding(
-                        padding: const EdgeInsets.only(bottom: Space.md),
-                        child: TextField(
+                    ClarityFormField(
+                      label: 'Rx prefix',
+                      helper:
+                          'Prescriptions read ${_rxPrefix.text.trim().isEmpty ? 'RX' : _rxPrefix.text.trim().toUpperCase()}-0001',
+                      controller: _rxPrefix,
+                      validator: prefix,
+                      inputFormatters: max(8),
+                      textCapitalization: TextCapitalization.characters,
+                      onChanged: (_) => setState(() {}),
+                    ),
+                  ],
+                ),
+                ClaritySectionLabel(
+                  'Terms and conditions',
+                  top: 22,
+                  trailing: TextButton(
+                    onPressed: _terms.length >= 10 ? null : () => setState(() => _terms.add(TextEditingController())),
+                    style: TextButton.styleFrom(
+                      foregroundColor: c.accentText,
+                      minimumSize: const Size(0, 32),
+                      padding: const EdgeInsets.symmetric(horizontal: 8),
+                      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                      textStyle: inter(15, c.accentText, weight: FontWeight.w600),
+                    ),
+                    child: const Text('Add'),
+                  ),
+                ),
+                if (_terms.isEmpty)
+                  const ClarityFootnote('No terms yet. Tap Add to print one on every bill.')
+                else
+                  ClarityGroup(
+                    children: [
+                      for (var i = 0; i < _terms.length; i++)
+                        ClarityFormField(
+                          key: ObjectKey(_terms[i]),
+                          label: 'Term ${i + 1}',
                           controller: _terms[i],
                           maxLines: null,
                           inputFormatters: max(300),
-                          decoration: InputDecoration(
-                            labelText: 'Term ${i + 1}',
-                            suffixIcon: IconButton(
-                              tooltip: 'Remove term',
-                              onPressed: () => setState(() => _terms.removeAt(i).dispose()),
-                              icon: Icon(Icons.close_rounded, color: t.textTertiary),
-                            ),
+                          textCapitalization: TextCapitalization.sentences,
+                          suffix: IconButton(
+                            tooltip: 'Remove term',
+                            onPressed: () => setState(() => _terms.removeAt(i).dispose()),
+                            icon: Icon(Icons.close_rounded, size: 20, color: c.secondary),
                           ),
                         ),
-                      ),
-                  ],
-                ),
-              ),
+                    ],
+                  ),
+              ],
             ),
           ),
       ],

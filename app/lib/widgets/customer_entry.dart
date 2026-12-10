@@ -2,10 +2,11 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../core/clarity.dart';
+import 'clarity_page.dart' show CardInputs;
 import '../core/contact_picker.dart';
 import '../core/format.dart';
 import '../core/motion.dart';
-import '../core/theme.dart';
 import '../data/models/customer.dart';
 import '../data/providers.dart';
 import '../data/repositories/repositories.dart';
@@ -137,8 +138,23 @@ class CustomerEntryController extends ChangeNotifier {
 }
 
 class CustomerEntry extends ConsumerStatefulWidget {
-  const CustomerEntry({super.key, required this.controller, this.footer});
+  const CustomerEntry({
+    super.key,
+    required this.controller,
+    this.footer,
+    this.label,
+    this.labelTop = 26,
+    this.rows = const [],
+  });
   final CustomerEntryController controller;
+
+  /// More rows in the customer's card, under the name and mobile (e.g. the
+  /// order's amount). Shown whether the customer is typed or picked.
+  final List<Widget> rows;
+
+  /// The section heading above it, e.g. "Customer", with "Search saved" beside it.
+  final String? label;
+  final double labelTop;
 
   /// Extra rows under the customer (e.g. the test date), inside the same card.
   final List<Widget>? footer;
@@ -156,7 +172,6 @@ class _CustomerEntryState extends ConsumerState<CustomerEntry> {
 
   /// True while [_lookup] is the phone number (suggestions sit under the phone field).
   bool _byPhone = false;
-
 
   CustomerEntryController get _c => widget.controller;
 
@@ -231,11 +246,45 @@ class _CustomerEntryState extends ConsumerState<CustomerEntry> {
     _c.link(c);
   }
 
+  /// The optional details (date of birth, age, sex, address, city) are folded
+  /// away until wanted; they open by themselves when any of them is filled in.
+  bool _detailsOpen = false;
+
+  bool get _hasDetails =>
+      _c.dob.text.trim().isNotEmpty ||
+      _c.age.text.trim().isNotEmpty ||
+      _c.gender.isNotEmpty ||
+      _c.address.text.trim().isNotEmpty ||
+      _c.city.text.trim().isNotEmpty;
+
   @override
   Widget build(BuildContext context) {
-    final t = context.tokens;
+    final c = Clarity.of(context);
     final linked = _c.linked;
     final footer = widget.footer ?? const <Widget>[];
+    // Rows like the test date sit in their own card under the customer.
+    final footerCard = footer.isEmpty ? const <Widget>[] : [const SizedBox(height: 10), ClarityGroup(children: footer)];
+
+    Widget heading({bool search = false}) => widget.label == null
+        ? const SizedBox.shrink()
+        : ClaritySectionLabel(
+            widget.label!,
+            top: widget.labelTop,
+            trailing: !search
+                ? null
+                : TextButton.icon(
+                    onPressed: _search,
+                    style: TextButton.styleFrom(
+                      foregroundColor: c.accentText,
+                      minimumSize: const Size(0, 30),
+                      padding: const EdgeInsets.symmetric(horizontal: 6),
+                      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                      textStyle: inter(14, c.accentText, weight: FontWeight.w600),
+                    ),
+                    icon: const Icon(Icons.search_rounded, size: 18),
+                    label: const Text('Search saved'),
+                  ),
+          );
 
     if (linked != null) {
       final meta = [
@@ -243,16 +292,51 @@ class _CustomerEntryState extends ConsumerState<CustomerEntry> {
         if (linked.ageNow != null) '${linked.ageNow} yrs',
         if (linked.gender.isNotEmpty) linked.genderLabel,
         if (linked.city.isNotEmpty) linked.city,
-      ].join('  ·  ');
-      return Group(
+      ].join(' · ');
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          GroupRow(
-            leading: Avatar(linked.initials),
-            title: linked.name,
-            subtitle: meta.isEmpty ? null : meta,
-            trailing: TextButton(onPressed: _c.unlink, child: const Text('Change')),
+          heading(),
+          ClarityGroup(
+            children: [
+              Padding(
+                padding: const EdgeInsets.fromLTRB(16, 10, 8, 10),
+                child: Row(
+                  children: [
+                    InitialsAvatar(name: linked.name, size: 40),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            linked.name,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: inter(16, c.ink, weight: FontWeight.w500),
+                          ),
+                          if (meta.isNotEmpty)
+                            Text(
+                              meta,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: inter(13.5, c.secondary).copyWith(fontFeatures: clarityTabular),
+                            ),
+                        ],
+                      ),
+                    ),
+                    TextButton(
+                      onPressed: _c.unlink,
+                      style: TextButton.styleFrom(textStyle: inter(15, c.accentText, weight: FontWeight.w600)),
+                      child: const Text('Change'),
+                    ),
+                  ],
+                ),
+              ),
+              ...widget.rows,
+            ],
           ),
-          ...footer,
+          ...footerCard,
         ],
       );
     }
@@ -260,16 +344,14 @@ class _CustomerEntryState extends ConsumerState<CustomerEntry> {
     final digits = [FilteringTextInputFormatter.digitsOnly];
     final matches = _lookup.isEmpty ? const <Customer>[] : _matches(ref.watch(customerSuggestionsProvider(_lookup)));
     final exact = _c.mobileDigits.length == 10 && matches.any((m) => m.mobile == _c.mobileDigits);
-    final suggestions = matches.isEmpty
-        ? const <Widget>[]
-        : [const SizedBox(height: Space.sm), _Suggestions(matches: matches, exact: exact, onUse: _use)];
+    final open = _detailsOpen || _hasDetails;
 
-    return Group(
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        Padding(
-          padding: const EdgeInsets.fromLTRB(Space.lg, Space.lg, Space.lg, Space.sm),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
+        heading(search: true),
+        CardInputs(
+          child: ClarityGroup(
             children: [
               TextField(
                 controller: _c.name,
@@ -277,79 +359,102 @@ class _CustomerEntryState extends ConsumerState<CustomerEntry> {
                 textInputAction: TextInputAction.next,
                 autofillHints: const [AutofillHints.name],
                 inputFormatters: [LengthLimitingTextInputFormatter(100)],
-                decoration: const InputDecoration(labelText: 'Customer name *', prefixIcon: Icon(Icons.person_outline_rounded)),
+                style: inter(16, c.ink, weight: FontWeight.w500),
+                decoration: const InputDecoration(labelText: 'Customer name *'),
               ),
-              if (!_byPhone) ...suggestions,
-              const SizedBox(height: Space.md),
               TextField(
                 controller: _c.mobile,
                 keyboardType: TextInputType.phone,
                 textInputAction: TextInputAction.next,
                 inputFormatters: [...digits, LengthLimitingTextInputFormatter(10)],
-                style: const TextStyle(fontFeatures: tabular),
+                style: inter(16, c.ink).copyWith(fontFeatures: clarityTabular),
                 decoration: InputDecoration(
                   labelText: 'Mobile number',
-                  prefixIcon: const Icon(Icons.phone_outlined),
                   prefixText: '+91  ',
                   suffixIcon: canPickContacts
                       ? IconButton(
                           tooltip: 'Pick from contacts',
                           onPressed: _fromContacts,
-                          icon: Icon(Icons.contacts_outlined, color: t.accent),
+                          icon: Icon(Icons.contacts_outlined, color: c.accentText),
                         )
                       : null,
                 ),
               ),
-              if (_byPhone) ...suggestions,
-              // All shown, none required: only the name is needed to save.
-              ..._details(),
-              Align(
-                alignment: Alignment.centerLeft,
-                child: TextButton.icon(
-                  onPressed: _search,
-                  icon: const Icon(Icons.person_search_outlined, size: 20),
-                  label: const Text('Search saved customers'),
+              ...widget.rows,
+              // Optional, so folded away: only the name is needed to save.
+              InkWell(
+                onTap: _hasDetails ? null : () => setState(() => _detailsOpen = !_detailsOpen),
+                child: Padding(
+                  padding: const EdgeInsets.fromLTRB(16, 13, 14, 13),
+                  child: Row(
+                    children: [
+                      Expanded(child: Text('Age, sex and address', style: inter(16, c.ink))),
+                      if (!open) Text('Optional', style: inter(15, c.secondary)),
+                      const SizedBox(width: 6),
+                      AnimatedRotation(
+                        turns: open ? 0.5 : 0,
+                        duration: Motion.fast,
+                        child: Icon(
+                          Icons.expand_more_rounded,
+                          size: 22,
+                          color: c.secondary.withValues(alpha: _hasDetails ? 0.3 : 0.8),
+                        ),
+                      ),
+                    ],
+                  ),
                 ),
               ),
+              if (open) ...[
+                Padding(
+                  padding: const EdgeInsets.only(right: 4),
+                  child: DobAgeFields(dob: _c.dob, age: _c.age, icons: true),
+                ),
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(16, 8, 12, 8),
+                  child: Row(
+                    children: [
+                      SizedBox(width: 56, child: Text('Sex', style: inter(16, c.secondary))),
+                      Expanded(
+                        child: ClaritySegmented<String>(
+                          values: kGenderLabels.keys.toList(),
+                          selected: _c.gender,
+                          label: (v) => kGenderLabels[v]!,
+                          // Tapping the chosen one again clears it.
+                          onChanged: (v) => _c.gender = _c.gender == v ? '' : v,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                TextField(
+                  controller: _c.address,
+                  minLines: 1,
+                  maxLines: 3,
+                  keyboardType: TextInputType.streetAddress,
+                  textCapitalization: TextCapitalization.words,
+                  inputFormatters: [LengthLimitingTextInputFormatter(500)],
+                  style: inter(16, c.ink),
+                  decoration: const InputDecoration(labelText: 'Address', hintText: 'House, street, area'),
+                ),
+                TextField(
+                  controller: _c.city,
+                  textCapitalization: TextCapitalization.words,
+                  textInputAction: TextInputAction.done,
+                  inputFormatters: [LengthLimitingTextInputFormatter(60)],
+                  style: inter(16, c.ink),
+                  decoration: const InputDecoration(labelText: 'City'),
+                ),
+              ],
             ],
           ),
         ),
-        ...footer,
+        if (matches.isNotEmpty) ...[
+          const SizedBox(height: 8),
+          _Suggestions(matches: matches, exact: exact, onUse: _use),
+        ],
+        ...footerCard,
       ],
     );
-  }
-
-  /// Date of birth and age, sex, address and city: all optional.
-  List<Widget> _details() {
-    return [
-      const SizedBox(height: Space.md),
-      DobAgeFields(dob: _c.dob, age: _c.age, icons: true),
-      const SizedBox(height: Space.md),
-      SexField(value: _c.gender, onChanged: (v) => _c.gender = v),
-      const SizedBox(height: Space.md),
-      TextField(
-        controller: _c.address,
-        minLines: 1,
-        maxLines: 3,
-        keyboardType: TextInputType.streetAddress,
-        textCapitalization: TextCapitalization.words,
-        inputFormatters: [LengthLimitingTextInputFormatter(500)],
-        decoration: const InputDecoration(
-          labelText: 'Address',
-          hintText: 'House, street, area',
-          prefixIcon: Icon(Icons.home_outlined),
-        ),
-      ),
-      const SizedBox(height: Space.md),
-      TextField(
-        controller: _c.city,
-        textCapitalization: TextCapitalization.words,
-        textInputAction: TextInputAction.done,
-        inputFormatters: [LengthLimitingTextInputFormatter(60)],
-        decoration: const InputDecoration(labelText: 'City', prefixIcon: Icon(Icons.location_on_outlined)),
-      ),
-      const SizedBox(height: Space.xs),
-    ];
   }
 
   /// Saved customers matching what's typed: by phone prefix, or by name.
@@ -361,7 +466,7 @@ class _CustomerEntryState extends ConsumerState<CustomerEntry> {
   }
 }
 
-/// "Already saved" matches under the phone field, each with a Use button.
+/// "Already saved" matches under the field being typed, each with a Use button.
 class _Suggestions extends StatelessWidget {
   const _Suggestions({required this.matches, required this.exact, required this.onUse});
   final List<Customer> matches;
@@ -370,36 +475,67 @@ class _Suggestions extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final t = context.tokens;
+    final c = Clarity.of(context);
     return Container(
-      decoration: BoxDecoration(color: t.accentSoft, borderRadius: BorderRadius.circular(Radii.md)),
-      padding: const EdgeInsets.fromLTRB(Space.md, Space.sm, Space.xs, Space.xs),
+      decoration: BoxDecoration(color: c.accentSoft, borderRadius: BorderRadius.circular(16)),
+      padding: const EdgeInsets.fromLTRB(14, 10, 8, 6),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           Text(
             exact ? 'This number is already saved' : 'Saved customers',
-            style: context.text.labelMedium?.copyWith(color: t.accent, fontWeight: FontWeight.w600),
+            style: inter(13, c.accentText, weight: FontWeight.w600),
           ),
-          for (final c in matches)
-            Row(
-              children: [
-                Expanded(
-                  child: Text(
-                    [c.name, if (c.mobile.isNotEmpty) c.mobile, if (c.city.isNotEmpty) c.city].join('  ·  '),
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: context.text.bodyMedium?.copyWith(color: t.text, fontFeatures: tabular),
+          const SizedBox(height: 4),
+          for (final m in matches)
+            Padding(
+              padding: const EdgeInsets.symmetric(vertical: 3),
+              child: Row(
+                children: [
+                  InitialsAvatar(name: m.name, size: 32),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          m.name,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: inter(15, c.ink, weight: FontWeight.w500),
+                        ),
+                        if (m.mobile.isNotEmpty || m.city.isNotEmpty)
+                          Text(
+                            [if (m.mobile.isNotEmpty) m.mobile, if (m.city.isNotEmpty) m.city].join(' · '),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: inter(13, c.secondary).copyWith(fontFeatures: clarityTabular),
+                          ),
+                      ],
+                    ),
                   ),
-                ),
-                TextButton(onPressed: () => onUse(c), child: const Text('Use')),
-              ],
+                  TextButton(
+                    onPressed: () => onUse(m),
+                    style: TextButton.styleFrom(
+                      backgroundColor: c.surface,
+                      foregroundColor: c.accentText,
+                      minimumSize: const Size(0, 34),
+                      padding: const EdgeInsets.symmetric(horizontal: 14),
+                      shape: const StadiumBorder(),
+                      textStyle: inter(14, c.accentText, weight: FontWeight.w600),
+                    ),
+                    child: const Text('Use'),
+                  ),
+                ],
+              ),
             ),
           if (exact)
             Padding(
-              padding: const EdgeInsets.only(bottom: Space.xs, right: Space.sm),
-              child: Text('Someone else on this number? Just carry on and save.',
-                  style: context.text.bodySmall),
+              padding: const EdgeInsets.only(top: 2, bottom: 4, right: 6),
+              child: Text(
+                'Someone else on this number? Just carry on and save.',
+                style: inter(13, c.secondary, height: 1.35),
+              ),
             ),
         ],
       ),
@@ -408,8 +544,7 @@ class _Suggestions extends StatelessWidget {
 }
 
 /// "RX-0007 · 28 Nov 2026" for a form's header, before the record is saved.
-String formHeader(String? number, DateTime date) =>
-    '${number ?? 'Number given on save'}  ·  ${formatDate(date)}';
+String formHeader(String? number, DateTime date) => '${number ?? 'Number given on save'}  ·  ${formatDate(date)}';
 
 /// Before saving a newly typed customer: if their mobile number is already saved,
 /// ask whether it's the same person. Links the saved customer if so. Returns false
@@ -428,14 +563,13 @@ Future<bool> confirmNewCustomer(BuildContext context, CustomerEntryController en
   final same = saved;
   final choice = await showDialog<bool>(
     context: context,
-    builder: (ctx) => AlertDialog(
-      title: const Text('Number already saved'),
-      content: Text('${entry.mobileDigits} is saved as ${same.name}${same.city.isEmpty ? '' : ', ${same.city}'}. '
-          'Is this the same person?'),
-      actions: [
-        TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('No, new customer')),
-        TextButton(onPressed: () => Navigator.pop(ctx, true), child: Text('Yes, use ${same.name.split(' ').first}')),
-      ],
+    builder: (ctx) => ClarityAlert(
+      title: 'Number already saved',
+      message:
+          '${entry.mobileDigits} is saved as ${same.name}${same.city.isEmpty ? '' : ', ${same.city}'}. '
+          'Is this the same person?',
+      action: 'Yes, use ${same.name.split(' ').first}',
+      cancel: 'No, new customer',
     ),
   );
   if (choice == null) return false;

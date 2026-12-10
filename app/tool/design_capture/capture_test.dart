@@ -98,7 +98,7 @@ void main() {
   // ------------------------------------------------------------ sign-in
   testWidgets('login', (t) => shot(t, '01_login', '/', stage: const SignedOut()));
   testWidgets('login email', (t) => shot(t, '02_login_email_sheet', '/',
-      stage: const SignedOut(), act: () => tapText(t, 'Use email instead')));
+      stage: const SignedOut(), act: () => tapText(t, 'Sign in with email')));
   testWidgets('login error', (t) => shot(t, '03_login_offline_error', '/',
       stage: const SignedOut(error: 'No internet connection. Connect once to finish signing in.')));
   testWidgets('verify email', (t) => shot(t, '04_verify_email', '/',

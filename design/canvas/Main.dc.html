@@ -1,0 +1,137 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>OptiBook design language</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&amp;display=swap" rel="stylesheet">
+<style>
+body{margin:0;font-family:Inter,system-ui,sans-serif;-webkit-font-smoothing:antialiased;color:#111114}
+*{box-sizing:border-box}
+.n{font-variant-numeric:tabular-nums}
+a{color:#1E4FD8;text-decoration:none}a:hover{color:#163DAA}
+button{font:inherit;cursor:pointer}
+</style>
+</helmet>
+<div style="width:1760px;height:1100px;background:#F5F5F2;padding:72px;display:grid;grid-template-columns:520px minmax(0,1fr);gap:72px">
+
+<div style="display:flex;flex-direction:column;gap:40px">
+  <div style="display:flex;align-items:center;gap:14px">
+    <div style="width:52px;height:52px;border-radius:16px;background:#111114;display:flex;align-items:center;justify-content:center">
+      <svg width="30" height="30" viewBox="0 0 32 32" fill="none" stroke="#FFFFFF" stroke-width="2.2" aria-hidden="true"><circle cx="10" cy="17" r="6"/><circle cx="22" cy="17" r="6"/><path d="M16 17h0"/></svg>
+    </div>
+    <div style="font-size:22px;font-weight:600;letter-spacing:-0.4px">OptiBook</div>
+  </div>
+  <div>
+    <h1 style="margin:0;font-size:56px;line-height:1.05;font-weight:700;letter-spacing:-2px">Clarity.</h1>
+    <p style="margin:16px 0 0;font-size:19px;line-height:1.5;color:#5E5E66">A calm, premium system for the shop counter. Quiet chrome, loud content, and every number you need in one glance.</p>
+  </div>
+  <div style="display:flex;flex-direction:column;gap:18px">
+    <div style="font-size:13px;font-weight:600;letter-spacing:0.6px;text-transform:uppercase;color:#5E5E66">Principles</div>
+    <div style="display:flex;gap:14px"><div class="n" style="font-size:15px;font-weight:600;color:#1E4FD8;width:22px">01</div><div><div style="font-size:16px;font-weight:600">One idea per screen</div><div style="font-size:15px;color:#5E5E66;margin-top:3px;line-height:1.45">A large title says where you are. One primary action, bottom-right, under the thumb.</div></div></div>
+    <div style="display:flex;gap:14px"><div class="n" style="font-size:15px;font-weight:600;color:#1E4FD8;width:22px">02</div><div><div style="font-size:16px;font-weight:600">Numbers first</div><div style="font-size:15px;color:#5E5E66;margin-top:3px;line-height:1.45">Money and eye power are set large in tabular figures so columns line up and read at arm's length.</div></div></div>
+    <div style="display:flex;gap:14px"><div class="n" style="font-size:15px;font-weight:600;color:#1E4FD8;width:22px">03</div><div><div style="font-size:16px;font-weight:600">Colour means something</div><div style="font-size:15px;color:#5E5E66;margin-top:3px;line-height:1.45">Ink and white for everything. Sapphire for actions only. Green paid, red due, amber waiting.</div></div></div>
+    <div style="display:flex;gap:14px"><div class="n" style="font-size:15px;font-weight:600;color:#1E4FD8;width:22px">04</div><div><div style="font-size:16px;font-weight:600">Grouped, not boxed</div><div style="font-size:15px;color:#5E5E66;margin-top:3px;line-height:1.45">Rows live in soft white groups with hairline dividers. No borders on cards, no heavy bands.</div></div></div>
+  </div>
+  <div style="background:#FFFFFF;border-radius:20px;padding:24px 26px;display:flex;flex-direction:column;gap:10px">
+    <div style="font-size:13px;font-weight:600;letter-spacing:0.6px;text-transform:uppercase;color:#5E5E66">What changes from today's app</div>
+    <div style="font-size:15px;line-height:1.5">The navy OPTIBOOK band becomes a large page title.</div>
+    <div style="font-size:15px;line-height:1.5">The ☰ menu stays, restyled as a soft side panel.</div>
+    <div style="font-size:15px;line-height:1.5">New order moves to a round + button, bottom-right.</div>
+    <div style="font-size:15px;line-height:1.5">The orange demo banner shrinks to a slim pill.</div>
+    <div style="font-size:15px;line-height:1.5">Orders carry a 4-step status track you can tap.</div>
+  </div>
+</div>
+
+<div style="display:flex;flex-direction:column;gap:44px">
+  <div>
+    <div style="font-size:13px;font-weight:600;letter-spacing:0.6px;text-transform:uppercase;color:#5E5E66;margin-bottom:16px">Colour</div>
+    <div style="display:grid;grid-template-columns:repeat(8,minmax(0,1fr));gap:14px">
+      <div><div style="height:88px;border-radius:16px;background:#F5F5F2;box-shadow:inset 0 0 0 1px rgba(17,17,20,.08)"></div><div style="font-size:14px;font-weight:600;margin-top:10px">Ground</div><div class="n" style="font-size:13px;color:#5E5E66">#F5F5F2</div></div>
+      <div><div style="height:88px;border-radius:16px;background:#FFFFFF;box-shadow:inset 0 0 0 1px rgba(17,17,20,.08)"></div><div style="font-size:14px;font-weight:600;margin-top:10px">Surface</div><div class="n" style="font-size:13px;color:#5E5E66">#FFFFFF</div></div>
+      <div><div style="height:88px;border-radius:16px;background:#111114"></div><div style="font-size:14px;font-weight:600;margin-top:10px">Ink</div><div class="n" style="font-size:13px;color:#5E5E66">#111114</div></div>
+      <div><div style="height:88px;border-radius:16px;background:#5E5E66"></div><div style="font-size:14px;font-weight:600;margin-top:10px">Secondary</div><div class="n" style="font-size:13px;color:#5E5E66">#5E5E66</div></div>
+      <div><div style="height:88px;border-radius:16px;background:#1E4FD8"></div><div style="font-size:14px;font-weight:600;margin-top:10px">Sapphire</div><div class="n" style="font-size:13px;color:#5E5E66">#1E4FD8</div></div>
+      <div><div style="height:88px;border-radius:16px;background:#137A4B"></div><div style="font-size:14px;font-weight:600;margin-top:10px">Paid</div><div class="n" style="font-size:13px;color:#5E5E66">#137A4B</div></div>
+      <div><div style="height:88px;border-radius:16px;background:#C4321F"></div><div style="font-size:14px;font-weight:600;margin-top:10px">Due</div><div class="n" style="font-size:13px;color:#5E5E66">#C4321F</div></div>
+      <div><div style="height:88px;border-radius:16px;background:#9A5800"></div><div style="font-size:14px;font-weight:600;margin-top:10px">Waiting</div><div class="n" style="font-size:13px;color:#5E5E66">#9A5800</div></div>
+    </div>
+  </div>
+
+  <div style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:44px">
+    <div>
+      <div style="font-size:13px;font-weight:600;letter-spacing:0.6px;text-transform:uppercase;color:#5E5E66;margin-bottom:16px">Type · Inter</div>
+      <div style="background:#FFFFFF;border-radius:20px;padding:24px 26px;display:flex;flex-direction:column;gap:14px">
+        <div style="display:flex;align-items:baseline;justify-content:space-between"><span class="n" style="font-size:44px;font-weight:600;letter-spacing:-1.6px">₹4,150</span><span style="font-size:13px;color:#5E5E66">Figure 44 / 600</span></div>
+        <div style="display:flex;align-items:baseline;justify-content:space-between"><span style="font-size:32px;font-weight:700;letter-spacing:-1px">Customers</span><span style="font-size:13px;color:#5E5E66">Large title 32 / 700</span></div>
+        <div style="display:flex;align-items:baseline;justify-content:space-between"><span style="font-size:20px;font-weight:600;letter-spacing:-0.3px">Ramesh Kumar</span><span style="font-size:13px;color:#5E5E66">Title 20 / 600</span></div>
+        <div style="display:flex;align-items:baseline;justify-content:space-between"><span style="font-size:16px">Progressive blue-cut lens</span><span style="font-size:13px;color:#5E5E66">Body 16 / 400</span></div>
+        <div style="display:flex;align-items:baseline;justify-content:space-between"><span style="font-size:13px;font-weight:600;letter-spacing:0.6px;text-transform:uppercase;color:#5E5E66">Needs attention</span><span style="font-size:13px;color:#5E5E66">Label 13 / 600</span></div>
+      </div>
+    </div>
+    <div>
+      <div style="font-size:13px;font-weight:600;letter-spacing:0.6px;text-transform:uppercase;color:#5E5E66;margin-bottom:16px">Signature · the power card</div>
+      <div style="background:#FFFFFF;border-radius:20px;padding:22px 24px">
+        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:14px"><span style="font-size:16px;font-weight:600">RX-0002</span><span style="font-size:14px;color:#5E5E66">5 Dec 2026 · Tested here</span></div>
+        <div class="n" style="display:grid;grid-template-columns:56px repeat(4,minmax(0,1fr));row-gap:10px;align-items:center;text-align:right">
+          <span></span><span style="font-size:12px;font-weight:600;color:#5E5E66">SPH</span><span style="font-size:12px;font-weight:600;color:#5E5E66">CYL</span><span style="font-size:12px;font-weight:600;color:#5E5E66">AXIS</span><span style="font-size:12px;font-weight:600;color:#5E5E66">ADD</span>
+          <span style="text-align:left;font-size:14px;font-weight:600">Right</span><span style="font-size:22px;font-weight:600">+1.25</span><span style="font-size:22px;font-weight:600">−0.50</span><span style="font-size:22px;font-weight:600">90°</span><span style="font-size:22px;font-weight:600">+2.25</span>
+          <span style="text-align:left;font-size:14px;font-weight:600">Left</span><span style="font-size:22px;font-weight:600">+1.50</span><span style="font-size:22px;font-weight:600">−0.75</span><span style="font-size:22px;font-weight:600">80°</span><span style="font-size:22px;font-weight:600">+2.25</span>
+        </div>
+        <div style="height:1px;background:#ECECE8;margin:16px 0 12px"></div>
+        <div style="font-size:14px;color:#5E5E66">IPD 62 mm · Reading +3.50 / +3.75</div>
+      </div>
+    </div>
+  </div>
+
+  <div>
+    <div style="font-size:13px;font-weight:600;letter-spacing:0.6px;text-transform:uppercase;color:#5E5E66;margin-bottom:16px">Components</div>
+    <div style="display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:20px">
+      <div style="background:#FFFFFF;border-radius:20px;padding:22px;display:flex;flex-direction:column;gap:12px">
+        <button style="height:52px;border:0;border-radius:16px;background:#1E4FD8;color:#FFFFFF;font-size:16px;font-weight:600">New order</button>
+        <button style="height:52px;border:0;border-radius:16px;background:#EBF0FC;color:#1E4FD8;font-size:16px;font-weight:600">Take payment</button>
+        <button style="height:44px;border:0;background:transparent;color:#1E4FD8;font-size:16px;font-weight:500">Change</button>
+      </div>
+      <div style="background:#FFFFFF;border-radius:20px;padding:22px;display:flex;flex-direction:column;gap:16px">
+        <div style="display:grid;grid-template-columns:repeat(3,minmax(0,1fr));background:#EEEEEA;border-radius:12px;padding:3px">
+          <button style="height:36px;border:0;border-radius:10px;background:#FFFFFF;box-shadow:0 1px 3px rgba(17,17,20,.12);font-size:14px;font-weight:600;color:#111114">Active</button>
+          <button style="height:36px;border:0;background:transparent;font-size:14px;font-weight:500;color:#111114">Ready</button>
+          <button style="height:36px;border:0;background:transparent;font-size:14px;font-weight:500;color:#111114">Delivered</button>
+        </div>
+        <div style="display:flex;flex-wrap:wrap;gap:8px">
+          <span style="font-size:13px;font-weight:600;padding:6px 11px;border-radius:999px;background:#EEEEEA;color:#3E3E45">Ordered</span>
+          <span style="font-size:13px;font-weight:600;padding:6px 11px;border-radius:999px;background:#EBF0FC;color:#1E4FD8">In lab</span>
+          <span style="font-size:13px;font-weight:600;padding:6px 11px;border-radius:999px;background:#FBF0DC;color:#8A4F00">Ready</span>
+          <span style="font-size:13px;font-weight:600;padding:6px 11px;border-radius:999px;background:#E4F3EA;color:#137A4B">Delivered</span>
+        </div>
+      </div>
+      <div style="background:#FFFFFF;border-radius:20px;padding:8px 0">
+        <div style="display:flex;align-items:center;gap:14px;padding:12px 20px">
+          <div style="width:40px;height:40px;border-radius:20px;background:#E9E3D8;color:#5B4A2E;font-size:15px;font-weight:600;display:flex;align-items:center;justify-content:center">RK</div>
+          <div style="flex:1"><div style="font-size:16px;font-weight:500">Ramesh Kumar</div><div class="n" style="font-size:14px;color:#5E5E66">98765 43210 · Delhi</div></div>
+          <span class="n" style="font-size:14px;font-weight:600;color:#C4321F">₹1,000 due</span>
+        </div>
+        <div style="height:1px;background:#ECECE8;margin-left:74px"></div>
+        <div style="display:flex;align-items:center;gap:14px;padding:12px 20px">
+          <div style="width:40px;height:40px;border-radius:20px;background:#DCE5F5;color:#23408A;font-size:15px;font-weight:600;display:flex;align-items:center;justify-content:center">PS</div>
+          <div style="flex:1"><div style="font-size:16px;font-weight:500">Priya Sharma</div><div class="n" style="font-size:14px;color:#5E5E66">98123 45678 · Gurugram</div></div>
+          <svg width="8" height="14" viewBox="0 0 8 14" fill="none" stroke="#B4B4BA" stroke-width="2" aria-hidden="true"><path d="M1 1l6 6-6 6"/></svg>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1760,"height":1100}}'>
+class Component extends DCLogic {
+  renderVals() { return {}; }
+}
+</script>
+</body>
+</html>

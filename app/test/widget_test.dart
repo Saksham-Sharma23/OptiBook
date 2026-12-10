@@ -19,9 +19,11 @@ void main() {
   testWidgets('Today shows shop name and the attention list', (tester) async {
     await pumpApp(tester);
     expect(find.text('Drishti Opticals'), findsWidgets);
-    expect(find.text("TODAY'S SALES"), findsOneWidget);
-    expect(find.text('Pending dues'), findsOneWidget);
-    expect(find.text('Ready for pick-up'), findsOneWidget);
+    expect(find.text("Today's sales"), findsOneWidget);
+    expect(find.text('Ready to collect'), findsOneWidget);
+    expect(find.textContaining('Dues · '), findsOneWidget);
+    expect(find.text('In progress'), findsOneWidget);
+    expect(find.byTooltip('New order'), findsOneWidget);
   });
 
   testWidgets('Tabs open customers, orders and bills', (tester) async {
@@ -31,7 +33,7 @@ void main() {
     expect(find.text('Ramesh Kumar'), findsOneWidget);
 
     await tab(tester, 'Orders');
-    expect(find.widgetWithText(FloatingActionButton, 'New order'), findsOneWidget);
+    expect(find.byTooltip('New order'), findsOneWidget);
 
     await tab(tester, 'Bills');
     expect(find.text('Bill Book'), findsWidgets);
@@ -64,6 +66,6 @@ void main() {
     tester.platformDispatcher.platformBrightnessTestValue = Brightness.dark;
     addTearDown(tester.platformDispatcher.clearPlatformBrightnessTestValue);
     await pumpApp(tester);
-    expect(find.text("TODAY'S SALES"), findsOneWidget);
+    expect(find.text("Today's sales"), findsOneWidget);
   });
 }

@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" role="img" aria-label="OptiBook logo, twin lens, Tinted lenses"><rect width="1024" height="1024" rx="232" fill="#1E4FD8"/>
+  <circle cx="352" cy="548" r="150" fill="#BFD0FF" fill-opacity=".38"/>
+  <circle cx="672" cy="548" r="150" fill="#BFD0FF" fill-opacity=".38"/>
+  <circle cx="352" cy="548" r="150" fill="none" stroke="#FFFFFF" stroke-width="50"/>
+  <circle cx="672" cy="548" r="150" fill="none" stroke="#FFFFFF" stroke-width="50"/>
+  <path d="M482 474 Q512 440 542 474" fill="none" stroke="#FFFFFF" stroke-width="40" stroke-linecap="round"/>
+  <path d="M290 500 A80 80 0 0 1 340 456" fill="none" stroke="#FFFFFF" stroke-width="24" stroke-linecap="round"/>
+  <path d="M610 500 A80 80 0 0 1 660 456" fill="none" stroke="#FFFFFF" stroke-width="24" stroke-linecap="round"/></svg>

@@ -2,12 +2,13 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
-import '../../core/theme.dart';
+import '../../core/clarity.dart';
 import '../../data/auth/auth_controller.dart';
 import '../../data/device_data.dart';
 import '../../data/photos/photo_sync.dart';
 import '../../data/providers.dart';
-import '../../widgets/common.dart';
+import '../../widgets/clarity_page.dart';
+import '../../widgets/common.dart' show confirm;
 import 'app_menu.dart';
 
 /// Who is signed in, to which shop, and the account actions (sign out, delete).
@@ -16,90 +17,93 @@ class ProfileScreen extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final t = context.tokens;
+    final c = Clarity.of(context);
     final user = signedInUser(ref);
     final shop = ref.watch(settingsProvider).value;
-    Widget icon(IconData i) => Icon(i, color: t.textSecondary);
+    final drive = ref.watch(photoSyncProvider).connected == true;
+    final name = user == null ? '' : displayName(user);
 
-    return PageScaffold(
-      title: 'Profile',
-      large: false,
-      slivers: [
-        SliverPadding(
-          padding: const EdgeInsets.symmetric(horizontal: Space.page),
-          sliver: SliverList.list(
+    return ClarityPage(
+      children: [
+        const SizedBox(height: 8),
+        Center(child: InitialsAvatar(name: name, size: 96, ink: true)),
+        const SizedBox(height: 14),
+        Text(
+          user == null ? 'Not signed in' : name,
+          textAlign: TextAlign.center,
+          style: inter(26, c.ink, weight: FontWeight.w700, spacing: -0.7),
+        ),
+        if (user?.email != null && user!.email != name) ...[
+          const SizedBox(height: 3),
+          Text(user.email!, textAlign: TextAlign.center, style: inter(15, c.secondary)),
+        ],
+        if (user != null) ...[
+          const SizedBox(height: 10),
+          Center(
+            child: Container(
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 5),
+              decoration: BoxDecoration(color: c.accentSoft, borderRadius: BorderRadius.circular(999)),
+              child: Text('Owner', style: inter(13, c.accentText, weight: FontWeight.w600)),
+            ),
+          ),
+        ],
+        const SizedBox(height: 24),
+        if (user == null) ...[
+          const ClarityNotice(
+            text:
+                'You are trying OptiBook with sample data. Nothing you add is kept. '
+                'Sign in to set up your shop and save its data.',
+          ),
+          const SizedBox(height: 16),
+          ClarityButton(
+            label: 'Sign in',
+            kind: ClarityButtonKind.ink,
+            onPressed: () => ref.read(authControllerProvider.notifier).signOut(),
+          ),
+        ] else ...[
+          const ClaritySectionLabel('Account', top: 0),
+          ClarityGroup(
             children: [
-              Center(child: const AccountAvatar(radius: 40)),
-              const SizedBox(height: Space.md),
-              Center(
-                child: Text(
-                  user == null ? 'Not signed in' : displayName(user),
-                  style: context.text.titleLarge,
-                  textAlign: TextAlign.center,
-                ),
+              ClarityRow(title: 'Signed in with', value: user.usesPassword ? 'Email and password' : 'Google'),
+              ClarityRow(
+                title: 'Shop',
+                value: shop?.name ?? '',
+                chevron: true,
+                onTap: () => context.push('/settings/shop'),
               ),
-              if (user?.email != null && user!.email != displayName(user))
-                Center(child: Text(user.email!, style: context.text.bodyMedium)),
-              const SizedBox(height: Space.lg),
-              if (user == null) ...[
-                const Note(
-                  icon: Icons.info_outline_rounded,
-                  tone: 'warning',
-                  text:
-                      'You are trying OptiBook with sample data. Nothing you add is kept. '
-                      'Sign in to set up your shop and save its data.',
-                ),
-                const SizedBox(height: Space.lg),
-                FilledButton(
-                  onPressed: () => ref.read(authControllerProvider.notifier).signOut(),
-                  child: const Text('Sign in'),
-                ),
-              ] else ...[
-                const SectionLabel('Account', top: 0),
-                Group(
-                  children: [
-                    GroupRow(
-                      leading: icon(Icons.alternate_email_rounded),
-                      title: user.email ?? '—',
-                      subtitle: user.usesPassword ? 'Signs in with email and password' : 'Signs in with Google',
-                    ),
-                    GroupRow(leading: icon(Icons.badge_outlined), title: 'Owner', subtitle: 'Your role in this shop'),
-                  ],
-                ),
-                const SectionLabel('Shop'),
-                Group(
-                  children: [
-                    GroupRow(
-                      leading: icon(Icons.storefront_outlined),
-                      title: shop?.name ?? '',
-                      subtitle: [shop?.phone, shop?.address].where((s) => s != null && s.isNotEmpty).join('  ·  '),
-                      chevron: true,
-                      onTap: () => context.push('/settings/shop'),
-                    ),
-                  ],
-                ),
-                const SectionLabel('Account access'),
-                Group(
-                  children: [
-                    GroupRow(
-                      leading: Icon(Icons.logout_rounded, color: t.danger),
-                      title: 'Sign out',
-                      subtitle: 'Removes this shop’s data from this phone',
-                      onTap: () => signOutSafely(context, ref),
-                    ),
-                    GroupRow(
-                      leading: Icon(Icons.delete_forever_outlined, color: t.danger),
-                      title: 'Delete shop and account',
-                      subtitle: 'Deletes all of this shop’s data for good',
-                      chevron: true,
-                      onTap: () => context.push('/settings/delete-shop'),
-                    ),
-                  ],
-                ),
-              ],
+              ClarityRow(
+                title: 'Photos saved to',
+                value: drive ? 'Google Drive' : 'Not connected',
+                chevron: !drive,
+                onTap: drive ? null : () => context.push('/settings'),
+              ),
             ],
           ),
-        ),
+          const SizedBox(height: 22),
+          ClarityGroup(
+            children: [
+              ClarityRow(
+                title: 'Sign out',
+                titleColor: c.accentText,
+                titleWeight: FontWeight.w500,
+                subtitle: 'Removes this shop’s data from this phone only',
+                onTap: () => signOutSafely(context, ref),
+              ),
+            ],
+          ),
+          const SizedBox(height: 12),
+          ClarityGroup(
+            children: [
+              ClarityRow(
+                title: 'Delete shop and account',
+                titleColor: c.due,
+                titleWeight: FontWeight.w500,
+                subtitle: 'Deletes all of this shop’s data for good',
+                onTap: () => context.push('/settings/delete-shop'),
+              ),
+            ],
+          ),
+        ],
       ],
     );
   }

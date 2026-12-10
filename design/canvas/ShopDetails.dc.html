@@ -1,0 +1,56 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Shop details</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&amp;display=swap" rel="stylesheet">
+<style>
+body{margin:0;font-family:Inter,system-ui,sans-serif;-webkit-font-smoothing:antialiased;color:#111114}
+*{box-sizing:border-box}
+.n{font-variant-numeric:tabular-nums}
+a{color:#1E4FD8;text-decoration:none}a:hover{color:#163DAA}
+button{font:inherit;cursor:pointer}
+input{font:inherit;color:#111114;border:0;outline:0;background:transparent;width:100%;padding:0}
+</style>
+</helmet>
+<div style="width:390px;height:844px;background:#F5F5F2;display:flex;flex-direction:column;padding:16px 20px 28px">
+  <div style="height:44px;display:grid;grid-template-columns:1fr auto 1fr;align-items:center">
+    <a href="Settings.dc.html" style="font-size:16px;font-weight:500;height:44px;display:flex;align-items:center">Cancel</a>
+    <span style="font-size:16px;font-weight:600">Shop details</span>
+    <a href="Settings.dc.html" style="font-size:16px;font-weight:600;height:44px;display:flex;align-items:center;justify-content:flex-end">Save</a>
+  </div>
+
+  <div style="display:flex;flex-direction:column;align-items:center;margin-top:16px">
+    <div style="width:84px;height:84px;border-radius:24px;background:#111114;display:flex;align-items:center;justify-content:center"><svg width="50" height="50" viewBox="0 0 32 32" fill="none" stroke="#FFFFFF" stroke-width="2.2" aria-hidden="true"><circle cx="10" cy="17" r="6"/><circle cx="22" cy="17" r="6"/></svg></div>
+    <button style="margin-top:8px;height:36px;border:0;background:transparent;color:#1E4FD8;font-size:15px;font-weight:500">Add your logo</button>
+  </div>
+
+  <div style="margin-top:10px;background:#FFFFFF;border-radius:16px">
+    <label style="display:block;padding:11px 16px"><span style="display:block;font-size:12px;font-weight:600;color:#5E5E66">Shop name</span><input value="Drishti Opticals" style="font-size:17px;margin-top:2px"></label>
+    <div style="height:1px;background:#ECECE8;margin-left:16px"></div>
+    <label style="display:block;padding:11px 16px"><span style="display:block;font-size:12px;font-weight:600;color:#5E5E66">Phone</span><input class="n" value="98765 00000" style="font-size:17px;margin-top:2px"></label>
+    <div style="height:1px;background:#ECECE8;margin-left:16px"></div>
+    <label style="display:block;padding:11px 16px"><span style="display:block;font-size:12px;font-weight:600;color:#5E5E66">Address</span><input value="Main Market, Sector 12, Gurugram" style="font-size:17px;margin-top:2px"></label>
+    <div style="height:1px;background:#ECECE8;margin-left:16px"></div>
+    <label style="display:block;padding:11px 16px"><span style="display:block;font-size:12px;font-weight:600;color:#5E5E66">GSTIN</span><input placeholder="Optional" style="font-size:17px;margin-top:2px"></label>
+  </div>
+
+  <div style="font-size:13px;font-weight:600;letter-spacing:0.6px;text-transform:uppercase;color:#5E5E66;margin:22px 4px 8px">On every bill</div>
+  <div style="background:#FFFFFF;border-radius:16px">
+    <label style="display:block;padding:11px 16px"><span style="display:block;font-size:12px;font-weight:600;color:#5E5E66">Footer note</span><input value="Thank you. Lenses are not returnable." style="font-size:17px;margin-top:2px"></label>
+  </div>
+  <p style="margin:10px 4px 0;font-size:13px;line-height:1.45;color:#5E5E66">Changes apply to new bills. Bills already shared keep the old details.</p>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":390,"height":844}}'>
+class Component extends DCLogic {
+  renderVals() { return {}; }
+}
+</script>
+</body>
+</html>

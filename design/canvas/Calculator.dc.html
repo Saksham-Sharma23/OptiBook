@@ -1,0 +1,74 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Power calculator</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&amp;display=swap" rel="stylesheet">
+<style>
+body{margin:0;font-family:Inter,system-ui,sans-serif;-webkit-font-smoothing:antialiased;color:#111114}
+*{box-sizing:border-box}
+.n{font-variant-numeric:tabular-nums}
+a{color:#1E4FD8;text-decoration:none}a:hover{color:#163DAA}
+button{font:inherit;cursor:pointer}
+</style>
+</helmet>
+<div style="width:390px;height:844px;background:#F5F5F2;padding:16px 20px 28px">
+  <div style="height:44px;display:flex;align-items:center;justify-content:space-between">
+    <a href="MoreSheet.dc.html" style="display:flex;align-items:center;gap:6px;height:44px;margin-left:-6px;font-size:16px;font-weight:500"><svg width="11" height="18" viewBox="0 0 12 20" fill="none" stroke="#1E4FD8" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 2L2 10l8 8"/></svg>Back</a>
+    <button style="height:36px;border:0;border-radius:18px;background:#EBF0FC;color:#1E4FD8;font-size:14px;font-weight:600;padding:0 14px;display:flex;align-items:center;gap:6px"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#1E4FD8" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M4 8V5a1 1 0 0 1 1-1h3M16 4h3a1 1 0 0 1 1 1v3M20 16v3a1 1 0 0 1-1 1h-3M8 20H5a1 1 0 0 1-1-1v-3M8 12h8"/></svg>Scan slip</button>
+  </div>
+  <h1 style="margin:4px 0 0;font-size:32px;font-weight:700;letter-spacing:-1px">Calculator</h1>
+  <p style="margin:6px 0 0;font-size:15px;color:#5E5E66">Transpose, reading power and spherical equivalent.</p>
+
+  <div style="margin-top:20px;background:#FFFFFF;border-radius:20px;padding:16px">
+    <div class="n" style="display:grid;grid-template-columns:44px repeat(4,minmax(0,1fr));gap:8px;align-items:center">
+      <span></span><span style="font-size:12px;font-weight:600;color:#5E5E66;text-align:center">SPH</span><span style="font-size:12px;font-weight:600;color:#5E5E66;text-align:center">CYL</span><span style="font-size:12px;font-weight:600;color:#5E5E66;text-align:center">AXIS</span><span style="font-size:12px;font-weight:600;color:#5E5E66;text-align:center">ADD</span>
+      <span style="font-size:15px;font-weight:600">R</span>
+      <button style="height:48px;border:0;border-radius:12px;background:#F2F2EF;font-size:17px;font-weight:600;color:#111114">−2.00</button>
+      <button style="height:48px;border:0;border-radius:12px;background:#F2F2EF;font-size:17px;font-weight:600;color:#111114">−0.75</button>
+      <button style="height:48px;border:0;border-radius:12px;background:#F2F2EF;font-size:17px;font-weight:600;color:#111114">180°</button>
+      <button style="height:48px;border:0;border-radius:12px;background:#F2F2EF;font-size:17px;font-weight:600;color:#111114">+2.00</button>
+      <span style="font-size:15px;font-weight:600">L</span>
+      <button style="height:48px;border:0;border-radius:12px;background:#F2F2EF;font-size:17px;font-weight:600;color:#111114">−2.25</button>
+      <button style="height:48px;border:0;border-radius:12px;background:#F2F2EF;font-size:17px;font-weight:600;color:#111114">−0.50</button>
+      <button style="height:48px;border:0;border-radius:12px;background:#F2F2EF;font-size:17px;font-weight:600;color:#111114">170°</button>
+      <button style="height:48px;border:0;border-radius:12px;background:#F2F2EF;font-size:17px;font-weight:600;color:#111114">+2.00</button>
+    </div>
+  </div>
+
+  <div style="font-size:13px;font-weight:600;letter-spacing:0.6px;text-transform:uppercase;color:#5E5E66;margin:26px 0 10px 4px">Results</div>
+  <div style="background:#FFFFFF;border-radius:20px">
+    <div style="padding:16px 18px">
+      <div style="display:flex;justify-content:space-between;align-items:baseline"><span style="font-size:16px;font-weight:600">Transposed</span><span style="font-size:13px;color:#5E5E66">Plus-cyl form</span></div>
+      <div class="n" style="display:grid;grid-template-columns:24px minmax(0,1fr);row-gap:4px;margin-top:10px;font-size:19px;font-weight:600"><span style="color:#5E5E66;font-size:15px">R</span><span>−2.75 / +0.75 × 90</span><span style="color:#5E5E66;font-size:15px">L</span><span>−2.75 / +0.50 × 80</span></div>
+    </div>
+    <div style="height:1px;background:#ECECE8;margin-left:18px"></div>
+    <div style="padding:16px 18px">
+      <div style="display:flex;justify-content:space-between;align-items:baseline"><span style="font-size:16px;font-weight:600">Reading power</span><span style="font-size:13px;color:#5E5E66">SPH + ADD</span></div>
+      <div class="n" style="display:grid;grid-template-columns:24px minmax(0,1fr);row-gap:4px;margin-top:10px;font-size:19px;font-weight:600"><span style="color:#5E5E66;font-size:15px">R</span><span>0.00 / −0.75 × 180</span><span style="color:#5E5E66;font-size:15px">L</span><span>−0.25 / −0.50 × 170</span></div>
+    </div>
+    <div style="height:1px;background:#ECECE8;margin-left:18px"></div>
+    <div style="padding:16px 18px;display:flex;justify-content:space-between;align-items:center">
+      <span style="font-size:16px;font-weight:600">Sph. equivalent</span>
+      <span class="n" style="font-size:16px;font-weight:600">R −2.37 · L −2.50</span>
+    </div>
+  </div>
+
+  <div style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;margin-top:20px">
+    <button style="height:52px;border:0;border-radius:16px;background:#FFFFFF;color:#111114;font-size:16px;font-weight:600">Clear</button>
+    <a href="NewRx.dc.html" style="height:52px;border-radius:16px;background:#1E4FD8;color:#FFFFFF;font-size:16px;font-weight:600;display:flex;align-items:center;justify-content:center">Save as Rx</a>
+  </div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":390,"height":844}}'>
+class Component extends DCLogic {
+  renderVals() { return {}; }
+}
+</script>
+</body>
+</html>

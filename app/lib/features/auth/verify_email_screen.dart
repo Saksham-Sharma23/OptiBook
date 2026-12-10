@@ -1,11 +1,12 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../core/clarity.dart';
 import '../../core/motion.dart';
-import '../../core/theme.dart';
 import '../../data/auth/auth_controller.dart';
 import '../../data/auth/auth_service.dart';
-import '../../widgets/common.dart';
+import '../../widgets/clarity_page.dart';
+import '../../widgets/common.dart' show toast;
 
 /// Email/password sign-up: confirm the address before a shop can be created.
 class VerifyEmailScreen extends ConsumerStatefulWidget {
@@ -49,56 +50,87 @@ class _VerifyEmailScreenState extends ConsumerState<VerifyEmailScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final t = context.tokens;
+    final c = Clarity.of(context);
     final stage = ref.watch(authControllerProvider);
-    final email = stage is NeedsVerification ? (stage.user.email ?? 'your email') : 'your email';
+    final email = stage is NeedsVerification ? stage.user.email : null;
     final busy = _checking || _sending;
+    final signOut = busy ? null : () => ref.read(authControllerProvider.notifier).signOut();
 
-    return PageScaffold(
-      title: 'Confirm your email',
-      large: false,
-      actions: [
-        TextButton(
-          onPressed: busy ? null : () => ref.read(authControllerProvider.notifier).signOut(),
-          child: const Text('Sign out'),
-        ),
-      ],
-      bottomBar: BottomActionBar(
-        child: FilledButton(
-          onPressed: busy ? null : _check,
-          child: _checking
-              ? const SizedBox(width: 20, height: 20, child: CircularProgressIndicator(strokeWidth: 2))
-              : const Text('I’ve confirmed it'),
-        ),
-      ),
-      slivers: [
-        PagePad(
-          top: Space.sm,
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
+    return ClarityPage(
+      padding: const EdgeInsets.fromLTRB(24, 0, 24, 24),
+      bottom: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          ClarityButton(label: 'I’ve confirmed it', busy: _checking, onPressed: busy ? null : _check),
+          const SizedBox(height: 4),
+          Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
-              Container(
-                width: 56,
-                height: 56,
-                decoration: BoxDecoration(color: t.accentSoft, shape: BoxShape.circle),
-                child: Icon(Icons.mark_email_unread_outlined, color: t.accent, size: 28),
-              ),
-              const SizedBox(height: Space.xl),
-              Text('We sent a link to $email.', style: context.text.titleMedium),
-              const SizedBox(height: Space.sm),
-              Text(
-                'Open it on this phone or any device to confirm the address. This keeps other people '
-                'from setting up a shop in your name.',
-                style: context.text.bodyLarge?.copyWith(color: t.textSecondary),
-              ),
-              const SizedBox(height: Space.lg),
-              TextButton.icon(
-                onPressed: busy ? null : _resend,
-                icon: const Icon(Icons.refresh_rounded, size: 20),
-                label: const Text('Send the link again'),
-              ),
+              TopBarButton(label: 'Send the link again', busy: _sending, onPressed: busy ? null : _resend),
+              TopBarButton(label: 'Use another account', color: c.secondary, onPressed: signOut),
             ],
           ),
+        ],
+      ),
+      children: [
+        const SizedBox(height: 40),
+        Center(
+          child: Container(
+            width: 88,
+            height: 88,
+            decoration: BoxDecoration(color: c.accentSoft, shape: BoxShape.circle),
+            child: Icon(Icons.mark_email_unread_outlined, color: c.accentText, size: 40),
+          ),
+        ),
+        const SizedBox(height: 28),
+        Semantics(
+          header: true,
+          child: Text(
+            'Confirm your email',
+            textAlign: TextAlign.center,
+            style: inter(30, c.ink, weight: FontWeight.w700, spacing: -0.9),
+          ),
+        ),
+        const SizedBox(height: 12),
+        Center(
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 320),
+            child: Text.rich(
+              TextSpan(
+                children: [
+                  const TextSpan(text: 'We sent a link to '),
+                  TextSpan(
+                    text: email ?? 'your email',
+                    style: inter(17, c.ink, weight: FontWeight.w600),
+                  ),
+                  const TextSpan(text: '. Open it on this phone or any device, then come back here.'),
+                ],
+              ),
+              textAlign: TextAlign.center,
+              style: inter(17, c.secondary, height: 1.5),
+            ),
+          ),
+        ),
+        const SizedBox(height: 28),
+        Container(
+          padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 14),
+          decoration: BoxDecoration(color: c.surface, borderRadius: BorderRadius.circular(16)),
+          child: Row(
+            children: [
+              Container(
+                width: 10,
+                height: 10,
+                decoration: BoxDecoration(color: c.waiting, shape: BoxShape.circle),
+              ),
+              const SizedBox(width: 12),
+              Expanded(child: Text('Waiting for you to confirm', style: inter(15, c.ink))),
+            ],
+          ),
+        ),
+        const ClarityFootnote(
+          'This keeps other people from setting up a shop in your name. No email? Check the spam folder.',
+          center: true,
         ),
       ],
     );

@@ -1,18 +1,20 @@
+import 'package:flutter/services.dart' show SystemUiOverlayStyle;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:intl/intl.dart' show DateFormat;
 import 'package:material_ui/material_ui.dart';
 
+import '../../core/clarity.dart';
 import '../../core/format.dart';
 import '../../core/motion.dart';
-import '../../core/router.dart' show shellScaffoldKey;
-import '../../core/theme.dart';
 import '../../data/models/bill.dart';
 import '../../data/providers.dart';
 import '../../data/repositories/repositories.dart' show kPageSize;
 import '../../data/search.dart';
-import '../../widgets/common.dart';
+import '../../widgets/common.dart' show AsyncSliver, Debouncer, StickyValue;
+import '../../widgets/tab_header.dart';
 import '../../widgets/view_toggle.dart';
+import '../billing/bill_detail_screen.dart' show sendReadyMessage;
 
 // The Orders tab: what customers have ordered (spectacles, lenses…), tracked
 // from Ordered through In lab and Ready to Delivered. An order is stored as a
@@ -88,6 +90,10 @@ class OrdersScreen extends ConsumerStatefulWidget {
   ConsumerState<OrdersScreen> createState() => _OrdersScreenState();
 }
 
+/// Page margin, and the gap between grid cards.
+const _pad = 20.0;
+const _gap = 12.0;
+
 class _OrdersScreenState extends ConsumerState<OrdersScreen> {
   late OrderFilter _filter = widget.initialFilter;
   final _debounce = Debouncer();
@@ -99,7 +105,7 @@ class _OrdersScreenState extends ConsumerState<OrdersScreen> {
   @override
   void didUpdateWidget(covariant OrdersScreen oldWidget) {
     super.didUpdateWidget(oldWidget);
-    // Home's "Ready for pick-up" and "In progress" open this tab on a filter.
+    // Home's "Ready to collect" and "In progress" open this tab on a filter.
     if (oldWidget.initialFilter != widget.initialFilter) _setFilter(widget.initialFilter);
   }
 
@@ -118,6 +124,8 @@ class _OrdersScreenState extends ConsumerState<OrdersScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final c = Clarity.of(context);
+    final dark = Theme.of(context).brightness == Brightness.dark;
     final searching = searchToken(_query) != null;
     // Open orders come whole (they stay short); delivered and all are paged.
     final paged = !searching && !_filter.byDueDate;
@@ -130,123 +138,298 @@ class _OrdersScreenState extends ConsumerState<OrdersScreen> {
               OrderFilter.all => ref.watch(recentBillsProvider((limit: _limit, status: null))),
             },
     );
+    // The chips' counts come from the server's counts Home already uses: no extra reads.
+    final totals = ref.watch(billTotalsProvider).value;
+    String chipLabel(OrderFilter f) {
+      final n = totals == null
+          ? null
+          : switch (f) {
+              OrderFilter.active => totals.readyOrders + totals.inProgressOrders,
+              OrderFilter.inProgress => totals.inProgressOrders,
+              OrderFilter.ready => totals.readyOrders,
+              OrderFilter.delivered || OrderFilter.all => null,
+            };
+      return n == null ? f.label : '${f.label} · $n';
+    }
+
     final grid = ref.watch(viewLayoutProvider(_kPage)) == ViewLayout.grid;
     ref.listen(viewLayoutProvider(_kPage), (_, _) {
       if (_scroll.hasClients) _scroll.jumpTo(0);
     });
 
-    return PageScaffold(
-      title: 'Orders',
-      onMenu: () => shellScaffoldKey.currentState?.openDrawer(),
-      controller: _scroll,
-      fab: FloatingActionButton.extended(
-        heroTag: 'orders-fab',
-        onPressed: () => context.push('/bills/new'),
-        icon: const Icon(Icons.add_rounded),
-        label: const Text('New order'),
-      ),
-      slivers: [
-        PagePad(
-          child: SearchField(
-            hint: 'Name, mobile or order number',
-            onChanged: (v) => _debounce(() => setState(() => _query = v)),
-          ),
+    // The page runs on under the shell's floating bottom bar: lift the round
+    // + by the bar's height (see Home).
+    final mq = MediaQuery.of(context);
+    final barInset = (mq.padding.bottom - mq.viewPadding.bottom).clamp(0.0, double.infinity);
+
+    return AnnotatedRegion<SystemUiOverlayStyle>(
+      value: dark ? SystemUiOverlayStyle.light : SystemUiOverlayStyle.dark,
+      child: Scaffold(
+        backgroundColor: c.ground,
+        floatingActionButton: Padding(
+          padding: EdgeInsets.only(bottom: barInset, right: 4),
+          child: const NewOrderButton(),
         ),
-        SliverPadding(
-          padding: const EdgeInsets.only(top: Space.md),
-          sliver: SliverToBoxAdapter(
-            child: FilterBar<OrderFilter>(
-              values: OrderFilter.values,
-              selected: _filter,
-              label: (f) => f.label,
-              onSelected: (f) => setState(() => _setFilter(f)),
-            ),
-          ),
-        ),
-        AsyncSliver(
-          value: orders,
-          builder: (list) {
-            final shown = list.where(_filter.test).toList();
-            if (shown.isEmpty) {
-              return SliverToBoxAdapter(
-                child: EmptyState(
-                  icon: Icons.assignment_outlined,
-                  title: searching ? 'No match' : (list.isEmpty && _filter == OrderFilter.all ? 'No orders yet' : 'Nothing here'),
-                  message: searching
-                      ? 'No order matches “${_query.trim()}”. Try a name, mobile number or order number.'
-                      : switch (_filter) {
-                          OrderFilter.active || OrderFilter.inProgress => 'No orders waiting. Tap “New order” when a customer orders.',
-                          OrderFilter.ready => 'No orders waiting for pick-up.',
-                          OrderFilter.delivered => 'Delivered orders will appear here.',
-                          OrderFilter.all => 'Tap “New order” when a customer orders spectacles or lenses.',
-                        },
+        body: SafeArea(
+          bottom: false,
+          child: CustomScrollView(
+            controller: _scroll,
+            keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
+            slivers: [
+              const SliverToBoxAdapter(
+                child: TabHeader(title: 'Orders', actions: [_LayoutToggle()]),
+              ),
+              SliverPadding(
+                padding: const EdgeInsets.fromLTRB(_pad, 14, _pad, 0),
+                sliver: SliverToBoxAdapter(
+                  child: ClaritySearchField(
+                    hint: 'Name, mobile or order number',
+                    label: 'Search orders',
+                    onChanged: (v) => _debounce(() => setState(() => _query = v)),
+                  ),
                 ),
-              );
-            }
-            final more = paged && list.length >= _limit;
-            final sections = !searching && _filter.byDueDate ? _byDue(shown) : _byOrderDate(shown);
-            final perRow = _columns(context);
-            // A heading, then its orders: a row of cards at a time (grid), or
-            // one card per order (list).
-            final items = <Object>[];
-            var index = 0;
-            for (final s in sections) {
-              items.add(s);
-              if (grid) {
-                for (var i = 0; i < s.orders.length; i += perRow) {
-                  items.add((row: s.orders.sublist(i, (i + perRow).clamp(0, s.orders.length)), first: index + i));
-                }
-              } else {
-                for (var i = 0; i < s.orders.length; i++) {
-                  items.add((order: s.orders[i], first: index + i));
-                }
-              }
-              index += s.orders.length;
-            }
-            return SliverPadding(
-              padding: const EdgeInsets.symmetric(horizontal: Space.page),
-              sliver: SliverList.builder(
-                itemCount: items.length + (more ? 1 : 0),
-                itemBuilder: (_, i) {
-                  if (i == items.length) return ShowMoreButton(onPressed: () => setState(() => _limit += kPageSize));
-                  return switch (items[i]) {
-                    // The first heading also carries the grid / list switch,
-                    // right under the filter chips, as on Prescriptions.
-                    final _Section s => SectionLabel(
-                      '${s.title} · ${s.orders.length}',
-                      top: i == 0 ? Space.xs : Space.xl - Space.md,
-                      trailing: i == 0 ? const ViewToggleButton(page: _kPage) : null,
-                    ),
-                    (row: final List<Bill> row, first: final int first) => Padding(
-                      padding: const EdgeInsets.only(bottom: Space.md),
-                      child: IntrinsicHeight(
-                        child: Row(
-                          crossAxisAlignment: CrossAxisAlignment.stretch,
-                          children: [
-                            for (var c = 0; c < perRow; c++) ...[
-                              if (c > 0) const SizedBox(width: Space.md),
-                              Expanded(
-                                child: c < row.length
-                                    ? FadeSlideIn(key: ValueKey(row[c].id), index: first + c, child: OrderCard(order: row[c]))
-                                    : const SizedBox.shrink(),
-                              ),
-                            ],
-                          ],
+              ),
+              SliverPadding(
+                padding: const EdgeInsets.only(top: 12),
+                sliver: SliverToBoxAdapter(
+                  child: _FilterChips(
+                    selected: _filter,
+                    label: chipLabel,
+                    onSelected: (f) => setState(() => _setFilter(f)),
+                  ),
+                ),
+              ),
+              AsyncSliver(
+                value: orders,
+                loading: Padding(
+                  padding: const EdgeInsets.fromLTRB(_pad, 54, _pad, 0),
+                  child: Container(
+                    height: 150,
+                    decoration: BoxDecoration(color: c.surface, borderRadius: BorderRadius.circular(CRadius.card)),
+                  ),
+                ),
+                builder: (list) {
+                  final shown = list.where(_filter.test).toList();
+                  if (shown.isEmpty) {
+                    return SliverPadding(
+                      padding: const EdgeInsets.fromLTRB(_pad, 22, _pad, 0),
+                      sliver: SliverToBoxAdapter(
+                        child: _Empty(
+                          title: searching
+                              ? 'No match'
+                              : (list.isEmpty && _filter == OrderFilter.all ? 'No orders yet' : 'Nothing here'),
+                          message: searching
+                              ? 'No order matches “${_query.trim()}”. Try a name, mobile number or order number.'
+                              : switch (_filter) {
+                                  OrderFilter.active ||
+                                  OrderFilter.inProgress => 'No orders waiting. Tap + when a customer orders.',
+                                  OrderFilter.ready => 'No orders waiting for pick-up.',
+                                  OrderFilter.delivered => 'Delivered orders will appear here.',
+                                  OrderFilter.all => 'Tap + when a customer orders spectacles or lenses.',
+                                },
                         ),
                       ),
+                    );
+                  }
+                  final more = paged && list.length >= _limit;
+                  final sections = !searching && _filter.byDueDate ? _byDue(shown) : _byOrderDate(shown);
+                  final perRow = _columns(context);
+                  // A heading, then its orders: a row of cards at a time (grid), or
+                  // one card per order (list).
+                  final items = <Object>[];
+                  var index = 0;
+                  for (final s in sections) {
+                    items.add(s);
+                    if (grid) {
+                      for (var i = 0; i < s.orders.length; i += perRow) {
+                        items.add((row: s.orders.sublist(i, (i + perRow).clamp(0, s.orders.length)), first: index + i));
+                      }
+                    } else {
+                      for (var i = 0; i < s.orders.length; i++) {
+                        items.add((order: s.orders[i], first: index + i));
+                      }
+                    }
+                    index += s.orders.length;
+                  }
+                  return SliverPadding(
+                    padding: const EdgeInsets.symmetric(horizontal: _pad),
+                    sliver: SliverList.builder(
+                      itemCount: items.length + (more ? 1 : 0),
+                      itemBuilder: (_, i) {
+                        if (i == items.length) {
+                          return Center(
+                            child: TextButton(
+                              onPressed: () => setState(() => _limit += kPageSize),
+                              style: TextButton.styleFrom(
+                                foregroundColor: c.accentText,
+                                textStyle: inter(15, c.accentText, weight: FontWeight.w600),
+                              ),
+                              child: const Text('Show more'),
+                            ),
+                          );
+                        }
+                        return switch (items[i]) {
+                          final _Section s => ClaritySectionLabel(
+                            s.title,
+                            top: i == 0 ? 22 : 12,
+                            color: s.title == 'Ready for pick-up' ? c.waiting : null,
+                          ),
+                          (row: final List<Bill> row, first: final int first) => Padding(
+                            padding: const EdgeInsets.only(bottom: _gap),
+                            child: IntrinsicHeight(
+                              child: Row(
+                                crossAxisAlignment: CrossAxisAlignment.stretch,
+                                children: [
+                                  for (var col = 0; col < perRow; col++) ...[
+                                    if (col > 0) const SizedBox(width: _gap),
+                                    Expanded(
+                                      child: col < row.length
+                                          ? FadeSlideIn(
+                                              key: ValueKey(row[col].id),
+                                              index: first + col,
+                                              child: OrderCard(order: row[col]),
+                                            )
+                                          : const SizedBox.shrink(),
+                                    ),
+                                  ],
+                                ],
+                              ),
+                            ),
+                          ),
+                          (order: final Bill o, first: final int first) => Padding(
+                            padding: const EdgeInsets.only(bottom: 10),
+                            child: FadeSlideIn(
+                              key: ValueKey('list-${o.id}'),
+                              index: first,
+                              child: OrderRow(order: o),
+                            ),
+                          ),
+                          _ => const SizedBox.shrink(),
+                        };
+                      },
                     ),
-                    (order: final Bill o, first: final int first) => Padding(
-                      padding: const EdgeInsets.only(bottom: Space.sm),
-                      child: FadeSlideIn(key: ValueKey('list-${o.id}'), index: first, child: OrderRow(order: o)),
-                    ),
-                    _ => const SizedBox.shrink(),
-                  };
+                  );
                 },
               ),
-            );
-          },
+              // Room to scroll the last card clear of the round + and the bottom bar.
+              SliverToBoxAdapter(child: SizedBox(height: 104 + mq.padding.bottom)),
+            ],
+          ),
         ),
-      ],
+      ),
+    );
+  }
+}
+
+/// Switches between cards in a grid and one card per row. Shows the layout
+/// you would switch *to*, as in Drive or Files.
+class _LayoutToggle extends ConsumerWidget {
+  const _LayoutToggle();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final c = Clarity.of(context);
+    final grid = ref.watch(viewLayoutProvider(_kPage)) == ViewLayout.grid;
+    return IconButton(
+      tooltip: grid ? 'List view' : 'Grid view',
+      onPressed: () {
+        Motion.tick();
+        ref.read(viewLayoutProvider(_kPage).notifier).toggle();
+      },
+      style: IconButton.styleFrom(
+        backgroundColor: c.surface,
+        fixedSize: const Size.square(40),
+        minimumSize: const Size.square(40),
+      ),
+      icon: AnimatedSwitcher(
+        duration: Motion.reduced(context) ? Duration.zero : Motion.fast,
+        transitionBuilder: (child, a) => FadeTransition(
+          opacity: a,
+          child: ScaleTransition(scale: a, child: child),
+        ),
+        child: Icon(
+          grid ? Icons.view_agenda_outlined : Icons.grid_view_rounded,
+          key: ValueKey(grid),
+          size: 20,
+          color: c.ink,
+        ),
+      ),
+    );
+  }
+}
+
+/// Active · 3, In progress · 2, Ready · 1, Delivered, All: one at a time.
+class _FilterChips extends StatelessWidget {
+  const _FilterChips({required this.selected, required this.label, required this.onSelected});
+  final OrderFilter selected;
+  final String Function(OrderFilter) label;
+  final ValueChanged<OrderFilter> onSelected;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = Clarity.of(context);
+    return SizedBox(
+      height: 34,
+      child: ListView.separated(
+        scrollDirection: Axis.horizontal,
+        padding: const EdgeInsets.symmetric(horizontal: _pad),
+        itemCount: OrderFilter.values.length,
+        separatorBuilder: (_, _) => const SizedBox(width: 8),
+        itemBuilder: (_, i) {
+          final f = OrderFilter.values[i];
+          final on = f == selected;
+          return Semantics(
+            button: true,
+            selected: on,
+            child: Material(
+              color: on ? c.ink : c.surface,
+              shape: const StadiumBorder(),
+              clipBehavior: Clip.antiAlias,
+              child: InkWell(
+                onTap: () {
+                  if (!on) Motion.tick();
+                  onSelected(f);
+                },
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 14),
+                  child: Center(
+                    child: Text(
+                      label(f),
+                      style: inter(
+                        14,
+                        on ? c.onInk : c.ink,
+                        weight: on ? FontWeight.w600 : FontWeight.w500,
+                      ).copyWith(fontFeatures: clarityTabular),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          );
+        },
+      ),
+    );
+  }
+}
+
+class _Empty extends StatelessWidget {
+  const _Empty({required this.title, required this.message});
+  final String title;
+  final String message;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = Clarity.of(context);
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 28),
+      decoration: BoxDecoration(color: c.surface, borderRadius: BorderRadius.circular(CRadius.card)),
+      child: Column(
+        children: [
+          Text(title, style: inter(16, c.ink, weight: FontWeight.w600)),
+          const SizedBox(height: 4),
+          Text(message, style: inter(14, c.secondary, height: 1.35), textAlign: TextAlign.center),
+        ],
+      ),
     );
   }
 }
@@ -254,9 +437,9 @@ class _OrdersScreenState extends ConsumerState<OrdersScreen> {
 /// Two cards a row on a phone; fewer with large system text, more on tablets
 /// and in landscape.
 int _columns(BuildContext context) {
-  final width = MediaQuery.sizeOf(context).width - 2 * Space.page;
-  final minCard = 2 * Space.md + MediaQuery.textScalerOf(context).scale(120);
-  return ((width + Space.md) / (minCard + Space.md)).floor().clamp(1, 4);
+  final width = MediaQuery.sizeOf(context).width - 2 * _pad;
+  final minCard = 2 * 14 + MediaQuery.textScalerOf(context).scale(120);
+  return ((width + _gap) / (minCard + _gap)).floor().clamp(1, 4);
 }
 
 /// Open orders by what needs doing first: ready to hand over, then late, then
@@ -280,8 +463,17 @@ List<_Section> _byDue(List<Bill> orders) {
     return 'Due later';
   }
 
-  const order = ['Ready for pick-up', 'Late', 'Due today', 'Due tomorrow', 'Due this week', 'Due later', 'No delivery date'];
-  final sorted = [...orders]..sort((a, b) {
+  const order = [
+    'Ready for pick-up',
+    'Late',
+    'Due today',
+    'Due tomorrow',
+    'Due this week',
+    'Due later',
+    'No delivery date',
+  ];
+  final sorted = [...orders]
+    ..sort((a, b) {
       final da = a.deliveryDate, db = b.deliveryDate;
       if (da == null || db == null) return da == null ? (db == null ? b.date.compareTo(a.date) : 1) : -1;
       return da != db ? da.compareTo(db) : a.date.compareTo(b.date);
@@ -331,111 +523,165 @@ String _spoken(Bill b) => [
       : (!b.hasDue ? 'paid' : (b.isBilled ? '${money(b.balance)} due' : '${money(b.balance)} to pay on pick-up')),
 ].join('. ');
 
-/// When it's due, in red when late and amber when due today.
-class _DueLine extends StatelessWidget {
-  const _DueLine(this.order);
-  final Bill order;
+/// The colour of each step: grey ordered, blue at the lab, amber ready, green delivered.
+Color _statusColor(Clarity c, OrderStatus s) => switch (s) {
+  OrderStatus.ordered => c.secondary,
+  OrderStatus.inLab => c.accentText,
+  OrderStatus.ready => c.waiting,
+  OrderStatus.delivered => c.paid,
+};
+
+/// "Ready · Pick-up today", "In lab · Due tomorrow", "Delivered · Today". In red
+/// when late, amber when due today.
+({String text, Color color}) _statusLine(Clarity c, Bill o) {
+  final due = orderDue(o);
+  final base = _statusColor(c, o.status);
+  if (due == null) return (text: '${o.status.label} · ${relativeDay(o.date)}', color: base);
+  return (text: '${o.status.label} · ${due.text}', color: due.late ? c.due : (due.today ? c.waiting : base));
+}
+
+/// Paid, "₹1,800 on pick-up" before delivery, "₹1,800 due" after it.
+({String text, Color color, FontWeight weight}) _balance(Clarity c, Bill o) {
+  if (!o.priced) return (text: 'No price yet', color: c.secondary, weight: FontWeight.w400);
+  if (!o.hasDue) return (text: 'Paid', color: c.paid, weight: FontWeight.w600);
+  if (o.isBilled) return (text: '${money(o.balance)} due', color: c.due, weight: FontWeight.w600);
+  return (text: '${money(o.balance)} on pick-up', color: c.secondary, weight: FontWeight.w400);
+}
+
+/// Four short bars, one per step from Ordered to Delivered, filled up to this
+/// order's step in its colour.
+class _Progress extends StatelessWidget {
+  const _Progress(this.status);
+  final OrderStatus status;
 
   @override
   Widget build(BuildContext context) {
-    final t = context.tokens;
-    final due = orderDue(order);
-    final color = due == null ? t.textSecondary : (due.late ? t.danger : (due.today ? t.warning : t.textSecondary));
+    final c = Clarity.of(context);
+    final done = status.index + 1;
+    final color = _statusColor(c, status);
     return Row(
       children: [
-        Icon(due == null ? Icons.check_circle_outline_rounded : Icons.event_outlined, size: 15, color: color),
-        const SizedBox(width: 5),
-        Flexible(
-          child: Text(
-            due?.text ?? 'Ordered ${relativeDay(order.date).toLowerCase()}',
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            style: context.text.bodySmall?.copyWith(
-              color: color,
-              fontWeight: due != null && (due.late || due.today) ? FontWeight.w600 : null,
+        for (var i = 0; i < OrderStatus.values.length; i++) ...[
+          if (i > 0) const SizedBox(width: 4),
+          Expanded(
+            child: AnimatedContainer(
+              duration: Motion.medium,
+              height: 4,
+              decoration: BoxDecoration(color: i < done ? color : c.track, borderRadius: BorderRadius.circular(2)),
             ),
           ),
-        ),
+        ],
       ],
     );
   }
 }
 
-class _Balance extends StatelessWidget {
-  const _Balance(this.order);
+/// "Send “ready”": the WhatsApp message, right from the card of a ready order.
+class _SendReady extends ConsumerWidget {
+  const _SendReady(this.order);
   final Bill order;
 
   @override
-  Widget build(BuildContext context) {
-    final t = context.tokens;
-    // Before delivery a balance is paid at pick-up; only after it is it owed.
-    final o = order;
-    return Text(
-      !o.priced
-          ? 'No price yet'
-          : (!o.hasDue ? 'Paid' : (o.isBilled ? '${money(o.balance)} due' : '${money(o.balance)} on pick-up')),
-      maxLines: 1,
-      style: context.text.labelMedium?.copyWith(
-        color: !o.priced ? t.textSecondary : (!o.hasDue ? t.success : (o.isBilled ? t.danger : t.textSecondary)),
-        fontWeight: FontWeight.w600,
-        fontFeatures: tabular,
+  Widget build(BuildContext context, WidgetRef ref) {
+    final c = Clarity.of(context);
+    return TextButton(
+      onPressed: () => sendReadyMessage(context, ref, order),
+      style: TextButton.styleFrom(
+        foregroundColor: c.accentText,
+        padding: const EdgeInsets.symmetric(horizontal: 8),
+        minimumSize: const Size(0, 36),
+        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+        textStyle: inter(14, c.accentText, weight: FontWeight.w600),
       ),
+      child: Text('Send “ready”', semanticsLabel: 'Send ${order.customerName} a ready message on WhatsApp'),
     );
   }
 }
 
-BoxDecoration _cardDecoration(BuildContext context) {
-  final t = context.tokens;
-  return BoxDecoration(
-    color: t.surface,
-    borderRadius: BorderRadius.circular(Radii.lg),
-    border: Border.all(color: t.border),
-  );
-}
+bool _canSendReady(Bill o) => o.status == OrderStatus.ready && o.customerMobile.trim().isNotEmpty;
 
-/// One order as a card in the grid: who, what, when it's due, where it is.
+/// One order as a card in the grid: who, what, where it is, what's left to pay.
 class OrderCard extends StatelessWidget {
   const OrderCard({super.key, required this.order});
   final Bill order;
 
   @override
   Widget build(BuildContext context) {
-    final t = context.tokens;
+    final c = Clarity.of(context);
     final o = order;
-    return Container(
-      decoration: _cardDecoration(context),
-      child: Pressable(
+    final line = _statusLine(c, o);
+    final bal = _balance(c, o);
+    return Material(
+      color: c.surface,
+      borderRadius: BorderRadius.circular(CRadius.card),
+      clipBehavior: Clip.antiAlias,
+      child: InkWell(
         onTap: () => context.push('/bills/${o.id}'),
-        semanticLabel: _spoken(o),
-        child: ExcludeSemantics(
-          child: Padding(
-            padding: const EdgeInsets.all(Space.md),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                Text(o.customerName, maxLines: 1, overflow: TextOverflow.ellipsis, style: context.text.titleMedium),
-                const SizedBox(height: 2),
-                Text(o.billNo, maxLines: 1, overflow: TextOverflow.ellipsis, style: context.text.bodySmall),
-                const SizedBox(height: Space.md),
-                Container(
-                  padding: const EdgeInsets.symmetric(horizontal: Space.md, vertical: Space.sm),
-                  decoration: BoxDecoration(color: t.surfaceMuted, borderRadius: BorderRadius.circular(Radii.md)),
-                  child: Text(
-                    orderItems(o),
-                    maxLines: 3,
-                    overflow: TextOverflow.ellipsis,
-                    style: context.text.bodyMedium?.copyWith(color: t.text, height: 1.35),
-                  ),
+        child: Padding(
+          padding: const EdgeInsets.all(14),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Semantics(
+                label: _spoken(o),
+                excludeSemantics: true,
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Text(
+                      o.customerName,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: inter(16, c.ink, weight: FontWeight.w600),
+                    ),
+                    const SizedBox(height: 1),
+                    Text(
+                      o.priced ? '${o.billNo} · ${money(o.total)}' : o.billNo,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: inter(13, c.secondary).copyWith(fontFeatures: clarityTabular),
+                    ),
+                    const SizedBox(height: 10),
+                    Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+                      decoration: BoxDecoration(color: c.field, borderRadius: BorderRadius.circular(10)),
+                      child: Text(
+                        orderItems(o),
+                        maxLines: 3,
+                        overflow: TextOverflow.ellipsis,
+                        style: inter(14, c.ink, height: 1.35),
+                      ),
+                    ),
+                  ],
                 ),
-                const Spacer(),
-                const SizedBox(height: Space.sm),
-                _DueLine(o),
-                const SizedBox(height: Space.sm),
-                StatusLabel(o.status),
-                const SizedBox(height: 2),
-                _Balance(o),
-              ],
-            ),
+              ),
+              const Spacer(),
+              const SizedBox(height: 12),
+              ExcludeSemantics(child: _Progress(o.status)),
+              const SizedBox(height: 8),
+              ExcludeSemantics(
+                child: Text(
+                  line.text,
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                  style: inter(13, line.color, weight: FontWeight.w600, height: 1.3),
+                ),
+              ),
+              const SizedBox(height: 2),
+              ExcludeSemantics(
+                child: Text(
+                  bal.text,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: inter(13, bal.color, weight: bal.weight).copyWith(fontFeatures: clarityTabular),
+                ),
+              ),
+              if (_canSendReady(o))
+                Align(
+                  alignment: Alignment.centerLeft,
+                  child: Transform.translate(offset: const Offset(-8, 0), child: _SendReady(o)),
+                ),
+            ],
           ),
         ),
       ),
@@ -443,53 +689,93 @@ class OrderCard extends StatelessWidget {
   }
 }
 
-/// One order as a compact card, for the list view.
+/// One order as a wide card, for the list view.
 class OrderRow extends StatelessWidget {
   const OrderRow({super.key, required this.order});
   final Bill order;
 
   @override
   Widget build(BuildContext context) {
+    final c = Clarity.of(context);
     final o = order;
-    return Container(
-      decoration: _cardDecoration(context),
-      child: Pressable(
+    final line = _statusLine(c, o);
+    final bal = _balance(c, o);
+    return Material(
+      color: c.surface,
+      borderRadius: BorderRadius.circular(CRadius.card),
+      clipBehavior: Clip.antiAlias,
+      child: InkWell(
         onTap: () => context.push('/bills/${o.id}'),
-        semanticLabel: _spoken(o),
-        child: ExcludeSemantics(
-          child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: Space.lg, vertical: Space.md),
-            child: Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(o.customerName, maxLines: 1, overflow: TextOverflow.ellipsis, style: context.text.titleMedium),
-                      const SizedBox(height: 2),
-                      Text(
-                        '${o.billNo}  ·  ${orderItems(o)}',
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: context.text.bodyMedium,
-                      ),
-                      const SizedBox(height: Space.xs),
-                      _DueLine(o),
-                    ],
-                  ),
-                ),
-                const SizedBox(width: Space.md),
-                Column(
-                  crossAxisAlignment: CrossAxisAlignment.end,
+        child: Padding(
+          padding: EdgeInsets.fromLTRB(16, 16, 16, _canSendReady(o) ? 6 : 16),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Semantics(
+                label: _spoken(o),
+                excludeSemantics: true,
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
-                    StatusLabel(o.status),
-                    const SizedBox(height: Space.sm),
-                    _Balance(o),
+                    Row(
+                      crossAxisAlignment: CrossAxisAlignment.baseline,
+                      textBaseline: TextBaseline.alphabetic,
+                      children: [
+                        Expanded(
+                          child: Text(
+                            o.customerName,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: inter(17, c.ink, weight: FontWeight.w600),
+                          ),
+                        ),
+                        const SizedBox(width: 12),
+                        Text(
+                          o.priced ? money(o.total) : '—',
+                          style: inter(17, c.ink, weight: FontWeight.w600).copyWith(fontFeatures: clarityTabular),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 2),
+                    Row(
+                      children: [
+                        Expanded(
+                          child: Text(
+                            '${o.billNo} · ${orderItems(o)}',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: inter(14, c.secondary),
+                          ),
+                        ),
+                        const SizedBox(width: 12),
+                        Text(
+                          bal.text,
+                          style: inter(14, bal.color, weight: bal.weight).copyWith(fontFeatures: clarityTabular),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 14),
+                    _Progress(o.status),
                   ],
                 ),
-              ],
-            ),
+              ),
+              const SizedBox(height: 10),
+              Row(
+                children: [
+                  Expanded(
+                    child: ExcludeSemantics(
+                      child: Text(
+                        line.text,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: inter(13, line.color, weight: FontWeight.w600),
+                      ),
+                    ),
+                  ),
+                  if (_canSendReady(o)) _SendReady(o),
+                ],
+              ),
+            ],
           ),
         ),
       ),

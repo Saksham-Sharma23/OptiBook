@@ -4,7 +4,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:material_ui/material_ui.dart';
 
-import '../core/theme.dart';
+import '../core/clarity.dart';
+import 'clarity_page.dart';
 import '../data/models/prescription.dart';
 import '../data/scan/rx_parser.dart';
 import '../data/scan/text_scanner.dart';
@@ -24,47 +25,51 @@ final slipPhotoPickerProvider = Provider<Future<String?> Function(ImageSource so
 /// Asks for a photo of the slip (camera or gallery) and reads the power from it on
 /// the phone. Null if the person cancels or the photo can't be read.
 Future<ScannedSlip?> pickAndScan(BuildContext context, WidgetRef ref) async {
-  final source = await showModalBottomSheet<ImageSource>(
-    context: context,
-    builder: (ctx) {
-      final t = ctx.tokens;
-      return SafeArea(
-        child: Padding(
-          padding: const EdgeInsets.fromLTRB(Space.page, 0, Space.page, Space.lg),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Text('Scan prescription', style: ctx.text.titleLarge),
-              const SizedBox(height: Space.xs),
-              Text(
-                'Works best with printed slips: hold the phone straight above it, in good light. '
-                'Read on this phone; the photo is not sent anywhere.',
-                style: ctx.text.bodyMedium,
-              ),
-              const SizedBox(height: Space.lg),
-              Group(
-                children: [
-                  GroupRow(
-                    leading: Icon(Icons.photo_camera_outlined, color: t.textSecondary),
-                    title: 'Take a photo',
-                    chevron: true,
-                    onTap: () => Navigator.pop(ctx, ImageSource.camera),
-                  ),
-                  GroupRow(
-                    leading: Icon(Icons.photo_library_outlined, color: t.textSecondary),
-                    title: 'Choose from gallery',
-                    chevron: true,
-                    onTap: () => Navigator.pop(ctx, ImageSource.gallery),
-                  ),
-                ],
-              ),
-            ],
-          ),
+  final source = await showClaritySheet<ImageSource>(context, (ctx) {
+    final c = Clarity.of(ctx);
+    Widget option(IconData icon, String title, String subtitle, ImageSource value) => ClarityRow(
+      leading: IconTile(
+        icon: Icon(icon, color: c.accentText, size: 20),
+        color: c.accentSoft,
+        size: 36,
+      ),
+      title: title,
+      titleWeight: FontWeight.w500,
+      subtitle: subtitle,
+      chevron: true,
+      onTap: () => Navigator.pop(ctx, value),
+    );
+    return SafeArea(
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(20, 0, 20, 16),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            const SheetTitle(
+              'Scan prescription',
+              subtitle:
+                  'Works best with printed slips: hold the phone straight above it, in good light. '
+                  'Read on this phone; the photo is not sent anywhere.',
+            ),
+            const SizedBox(height: 16),
+            ClarityGroup(
+              indent: 66,
+              children: [
+                option(Icons.photo_camera_outlined, 'Take a photo', 'Use the camera now', ImageSource.camera),
+                option(
+                  Icons.photo_library_outlined,
+                  'Choose from gallery',
+                  'A photo already on this phone',
+                  ImageSource.gallery,
+                ),
+              ],
+            ),
+          ],
         ),
-      );
-    },
-  );
+      ),
+    );
+  });
   if (source == null || !context.mounted) return null;
   final picked = await ref.read(slipPhotoPickerProvider)(source);
   if (picked == null || !context.mounted) return null;
@@ -74,18 +79,7 @@ Future<ScannedSlip?> pickAndScan(BuildContext context, WidgetRef ref) async {
     showDialog<void>(
       context: context,
       barrierDismissible: false,
-      builder: (_) => const PopScope(
-        canPop: false,
-        child: AlertDialog(
-          content: Row(
-            children: [
-              SizedBox(width: 22, height: 22, child: CircularProgressIndicator(strokeWidth: 2)),
-              SizedBox(width: Space.lg),
-              Expanded(child: Text('Reading the prescription…')),
-            ],
-          ),
-        ),
-      ),
+      builder: (_) => const ProgressDialog('Reading the prescription…'),
     ),
   );
   try {

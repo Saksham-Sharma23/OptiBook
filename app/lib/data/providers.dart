@@ -244,8 +244,12 @@ class DashboardStats {
     required this.readyOrders,
     required this.inProgressOrders,
     required this.todayBills,
+    this.todayBalance = 0,
   });
   final double todaySales;
+
+  /// What today's orders still owe (paid on pick-up or later).
+  final double todayBalance;
   final double todayCollection;
   final double pendingDues;
   final int dueBills;
@@ -267,6 +271,7 @@ DashboardStats computeDashboardStats({
   return DashboardStats(
     todaySales: createdToday.fold(0, (s, b) => s + b.total),
     todayBills: createdToday.length,
+    todayBalance: createdToday.fold(0, (s, b) => s + (b.hasDue ? b.balance : 0)),
     todayCollection: todayActivity.fold(
       0,
       (s, b) => s + b.payments.where((p) => isSameDay(p.date, now)).fold(0.0, (t, p) => t + p.amount),

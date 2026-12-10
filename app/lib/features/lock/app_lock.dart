@@ -1,11 +1,13 @@
+import 'package:flutter/services.dart' show SystemUiOverlayStyle;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:local_auth/local_auth.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../core/clarity.dart';
 import '../../core/config.dart';
 import '../../core/motion.dart';
-import '../../core/theme.dart';
 import '../../data/prefs.dart';
+import '../../data/providers.dart' show settingsProvider;
 
 const _kLockKey = 'appLockEnabled';
 
@@ -121,7 +123,10 @@ class _AppLockGateState extends ConsumerState<AppLockGate> with WidgetsBindingOb
     return Stack(
       children: [
         // Keep the app alive underneath, but hidden and unreachable.
-        ExcludeSemantics(excluding: locked, child: IgnorePointer(ignoring: locked, child: widget.child)),
+        ExcludeSemantics(
+          excluding: locked,
+          child: IgnorePointer(ignoring: locked, child: widget.child),
+        ),
         AnimatedSwitcher(
           duration: Motion.medium,
           child: locked ? const _LockScreen(key: ValueKey('lock')) : const SizedBox.shrink(),
@@ -131,37 +136,74 @@ class _AppLockGateState extends ConsumerState<AppLockGate> with WidgetsBindingOb
   }
 }
 
+/// Shown over the app while it is locked: always dark, the shop's name, and a
+/// big fingerprint button. The phone's own prompt also offers its PIN.
 class _LockScreen extends ConsumerWidget {
   const _LockScreen({super.key});
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final t = context.tokens;
-    return Material(
-      color: t.bg,
-      child: SafeArea(
-        child: Center(
+    final shop = ref.watch(settingsProvider).value?.name;
+    void unlock() => ref.read(appLockProvider.notifier).unlock();
+    const ink = Color(0xFF111114);
+    return AnnotatedRegion<SystemUiOverlayStyle>(
+      value: SystemUiOverlayStyle.light,
+      child: Material(
+        color: ink,
+        child: SafeArea(
           child: Padding(
-            padding: const EdgeInsets.all(Space.xxl),
+            padding: const EdgeInsets.fromLTRB(28, 0, 28, 40),
             child: Column(
-              mainAxisSize: MainAxisSize.min,
               children: [
-                Container(
-                  width: 64,
-                  height: 64,
-                  decoration: BoxDecoration(color: t.accentSoft, shape: BoxShape.circle),
-                  child: Icon(Icons.lock_outline_rounded, color: t.accent, size: 30),
+                Expanded(
+                  child: Column(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children: [
+                      const OptiBookMark(width: 120),
+                      const SizedBox(height: 24),
+                      Text(
+                        shop == null || shop.isEmpty ? 'OptiBook is locked' : shop,
+                        textAlign: TextAlign.center,
+                        style: inter(26, Colors.white, weight: FontWeight.w600, spacing: -0.6),
+                      ),
+                      const SizedBox(height: 8),
+                      Text(
+                        'Locked to keep customer records private',
+                        textAlign: TextAlign.center,
+                        style: inter(16, const Color(0xFFA6A6AE)),
+                      ),
+                    ],
+                  ),
                 ),
-                const SizedBox(height: Space.xl),
-                Text('OptiBook is locked', style: context.text.titleLarge),
-                const SizedBox(height: Space.sm),
-                Text('Use your fingerprint or phone PIN to continue.',
-                    textAlign: TextAlign.center, style: context.text.bodyMedium),
-                const SizedBox(height: Space.xl),
-                FilledButton.icon(
-                  onPressed: () => ref.read(appLockProvider.notifier).unlock(),
-                  icon: const Icon(Icons.fingerprint_rounded),
-                  label: const Text('Unlock'),
+                Semantics(
+                  button: true,
+                  label: 'Unlock with fingerprint',
+                  excludeSemantics: true,
+                  child: Material(
+                    color: Colors.white.withValues(alpha: 0.10),
+                    shape: const CircleBorder(),
+                    clipBehavior: Clip.antiAlias,
+                    child: InkWell(
+                      onTap: unlock,
+                      child: const SizedBox(
+                        width: 88,
+                        height: 88,
+                        child: Icon(Icons.fingerprint_rounded, size: 46, color: Colors.white),
+                      ),
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 18),
+                Text('Touch to unlock', style: inter(16, Colors.white, weight: FontWeight.w500)),
+                const SizedBox(height: 14),
+                TextButton(
+                  onPressed: unlock,
+                  style: TextButton.styleFrom(
+                    foregroundColor: const Color(0xFF9DB7FF),
+                    minimumSize: const Size(0, 44),
+                    textStyle: inter(16, const Color(0xFF9DB7FF), weight: FontWeight.w500),
+                  ),
+                  child: const Text('Use phone PIN'),
                 ),
               ],
             ),

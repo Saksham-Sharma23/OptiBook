@@ -3,7 +3,7 @@ import 'dart:ui' as ui;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
-import '../core/theme.dart';
+import '../core/clarity.dart';
 import '../data/prefs.dart';
 
 /// How the floating bottom bar is drawn.
@@ -42,34 +42,47 @@ class NavBarSurface extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final t = context.tokens;
     final dark = Theme.of(context).brightness == Brightness.dark;
     final style = ref.watch(navBarStyleProvider);
     const shape = StadiumBorder();
 
     if (style == NavBarStyle.solid) {
+      final c = Clarity.of(context);
       return DecoratedBox(
         decoration: ShapeDecoration(
-          color: t.surface,
-          shape: StadiumBorder(side: BorderSide(color: t.border)),
+          color: c.surface,
+          shape: StadiumBorder(
+            side: BorderSide(color: c.ink.withValues(alpha: dark ? 0.08 : 0.05)),
+          ),
           shadows: [
-            BoxShadow(color: Colors.black.withValues(alpha: dark ? 0.4 : 0.08), blurRadius: 18, offset: const Offset(0, 6)),
+            BoxShadow(
+              color: c.shadow.withValues(alpha: dark ? 0.4 : 0.12),
+              blurRadius: 30,
+              offset: const Offset(0, 10),
+            ),
           ],
         ),
-        child: ClipPath(clipper: const ShapeBorderClipper(shape: shape), child: child),
+        child: ClipPath(
+          clipper: const ShapeBorderClipper(shape: shape),
+          child: child,
+        ),
       );
     }
 
     // Frosted glass: a light rim and a top sheen are what make it read as
     // glass rather than a blurry box.
     final rim = Colors.white.withValues(alpha: dark ? 0.12 : 0.5);
-    final sheen = Colors.white.withValues(alpha: dark ? 0.08 : 0.45);
-    final tint = Colors.white.withValues(alpha: dark ? 0.06 : 0.5);
+    final sheen = Colors.white.withValues(alpha: dark ? 0.05 : 0.05);
+    final tint = Colors.white.withValues(alpha: dark ? 0.05 : 0.05);
     return DecoratedBox(
       decoration: ShapeDecoration(
         shape: shape,
         shadows: [
-          BoxShadow(color: Colors.black.withValues(alpha: dark ? 0.4 : 0.12), blurRadius: 32, offset: const Offset(0, 8)),
+          BoxShadow(
+            color: Colors.black.withValues(alpha: dark ? 0.4 : 0.1),
+            blurRadius: 32,
+            offset: const Offset(0, 8),
+          ),
         ],
       ),
       child: ClipPath(
@@ -79,7 +92,10 @@ class NavBarSurface extends ConsumerWidget {
           // Tint and rim, then the top sheen over them: a decoration takes a
           // colour or a gradient, not both.
           child: DecoratedBox(
-            decoration: ShapeDecoration(color: tint, shape: StadiumBorder(side: BorderSide(color: rim))),
+            decoration: ShapeDecoration(
+              color: tint,
+              shape: StadiumBorder(side: BorderSide(color: rim)),
+            ),
             child: DecoratedBox(
               decoration: ShapeDecoration(
                 shape: shape,
@@ -102,7 +118,7 @@ class NavBarSurface extends ConsumerWidget {
 /// instead of averaging to grey.
 final ui.ImageFilter _frost = ui.ImageFilter.compose(
   outer: const ui.ColorFilter.matrix(_saturate150),
-  inner: ui.ImageFilter.blur(sigmaX: 20, sigmaY: 20, tileMode: TileMode.mirror),
+  inner: ui.ImageFilter.blur(sigmaX: 10, sigmaY: 10, tileMode: TileMode.mirror),
 );
 
 /// Saturation × 1.5 (Rec. 709 luma weights).

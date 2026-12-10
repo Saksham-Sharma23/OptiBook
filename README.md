@@ -137,6 +137,8 @@ Repository tests use `fake_cloud_firestore`; auth tests use a fake auth service;
 
 | Document | Covers |
 |---|---|
+| [docs/FDD.md](docs/FDD.md) | Functional design: users, workflow, every feature (FR-IDs), business rules (BR-IDs), status and backlog |
+| [docs/TDD.md](docs/TDD.md) | Technical design: architecture, data model, sync and numbering, security rules, build and release, known issues |
 | [INSTALL.md](INSTALL.md) | Build the dev and prod APKs and install them on a phone |
 | [docs/PROJECT_GUIDE.md](docs/PROJECT_GUIDE.md) | What we're building, features, review of the Optic Tool app |
 | [docs/DEVELOPMENT_PLAN.md](docs/DEVELOPMENT_PLAN.md) | Stack, architecture, all phases with status |

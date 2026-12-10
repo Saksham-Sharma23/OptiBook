@@ -1,17 +1,18 @@
 import 'dart:typed_data';
 
-import 'package:flutter/services.dart' show FilteringTextInputFormatter, MissingPluginException, PlatformException;
+import 'package:flutter/services.dart' show MissingPluginException, PlatformException;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:printing/printing.dart';
 
+import '../../core/clarity.dart';
 import '../../core/downloads.dart';
 import '../../core/format.dart';
 import '../../core/motion.dart';
-import '../../core/theme.dart';
 import '../../data/models/bill.dart';
 import '../../data/providers.dart';
+import '../../widgets/clarity_page.dart';
 import '../../widgets/common.dart';
 import '../../widgets/contact_actions.dart';
 import '../../widgets/power_grid.dart';
@@ -120,7 +121,12 @@ class _BillDetail extends ConsumerWidget {
     }
   }
 
-  Future<void> _receive(BuildContext context, WidgetRef ref, {String title = 'Receive payment', String action = 'Add payment'}) async {
+  Future<void> _receive(
+    BuildContext context,
+    WidgetRef ref, {
+    String title = 'Receive payment',
+    String action = 'Add payment',
+  }) async {
     final p = await askPayment(context, suggested: bill.balance, title: title, action: action);
     if (p == null) return;
     if (p.amount > bill.balance + 0.009) {
@@ -136,11 +142,7 @@ class _BillDetail extends ConsumerWidget {
   /// Hands the order over: asks about the balance, then marks it delivered
   /// (dated today), which makes it the bill.
   Future<void> _deliver(BuildContext context, WidgetRef ref) async {
-    final choice = await showModalBottomSheet<({Payment? payment})>(
-      context: context,
-      isScrollControlled: true,
-      builder: (_) => _DeliverSheet(bill: bill),
-    );
+    final choice = await showClaritySheet<({Payment? payment})>(context, (_) => _DeliverSheet(bill: bill));
     if (choice == null || !context.mounted) return;
     final now = DateTime.now();
     final p = choice.payment;
@@ -168,16 +170,7 @@ class _BillDetail extends ConsumerWidget {
     await _update(context, ref, bill.copyWith(status: s));
   }
 
-  Future<void> _whatsAppReady(BuildContext context, WidgetRef ref) async {
-    final shop = ref.loaded(settingsProvider) ?? await ref.read(settingsRepositoryProvider).get();
-    if (!context.mounted) return;
-    await openWhatsApp(
-      context,
-      bill.customerMobile,
-      'Hello ${bill.customerName}, your order (${bill.billNo}) is ready for pick-up at ${shop.name}.'
-      '${bill.hasDue ? ' Balance amount: ${money(bill.balance)}.' : ''} Thank you!',
-    );
-  }
+  Future<void> _whatsAppReady(BuildContext context, WidgetRef ref) => sendReadyMessage(context, ref, bill);
 
   Future<void> _whatsAppDue(BuildContext context, WidgetRef ref) async {
     final shop = ref.loaded(settingsProvider) ?? await ref.read(settingsRepositoryProvider).get();
@@ -207,12 +200,15 @@ class _BillDetail extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final t = context.tokens;
+    final c = Clarity.of(context);
+    final dark = Theme.of(context).brightness == Brightness.dark;
     final b = bill;
     final steps = OrderStatus.values;
     final current = steps.indexOf(b.status);
     final due = orderDue(b);
     final billed = b.isBilled;
+    final mobile = b.customerMobile.trim().isNotEmpty;
+    final paidSoft = dark ? const Color(0xFF173528) : const Color(0xFFE4F3EA);
     // The order's next step, as the main button until it's delivered.
     final (String, OrderStatus)? nextStep = switch (b.status) {
       OrderStatus.ordered => ('Send to lab', OrderStatus.inLab),
@@ -220,16 +216,420 @@ class _BillDetail extends ConsumerWidget {
       OrderStatus.ready => ('Deliver', OrderStatus.delivered),
       OrderStatus.delivered => null,
     };
-    const tall = Size.fromHeight(52);
+    // Paid / Partly paid / Unpaid, as stamped on the bill.
+    final (tagFg, tagBg) = !b.priced
+        ? (c.secondary, c.field)
+        : (!b.hasDue ? (c.paid, paidSoft) : (billed ? (c.due, c.dueSoft) : (c.secondary, c.field)));
+    BoxDecoration card() => BoxDecoration(color: c.surface, borderRadius: BorderRadius.circular(CRadius.card));
 
-    return PageScaffold(
-      title: b.billNo,
-      subtitle: '${billed ? 'Bill' : 'Order'}  ·  ${formatDate(b.date)}',
-      large: false,
+    final hero = Container(
+      padding: const EdgeInsets.fromLTRB(22, 18, 18, 20),
+      decoration: BoxDecoration(
+        color: c.surface,
+        borderRadius: BorderRadius.circular(CRadius.hero),
+        boxShadow: dark
+            ? null
+            : [
+                BoxShadow(color: c.shadow.withValues(alpha: 0.04), blurRadius: 2, offset: const Offset(0, 1)),
+                BoxShadow(color: c.shadow.withValues(alpha: 0.05), blurRadius: 30, offset: const Offset(0, 10)),
+              ],
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Expanded(
+                child: Text(
+                  !b.hasDue ? 'TOTAL' : (billed ? 'BALANCE DUE' : 'TO PAY ON PICK-UP'),
+                  style: inter(13, c.secondary, weight: FontWeight.w600, spacing: 0.6),
+                ),
+              ),
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                decoration: BoxDecoration(color: tagBg, borderRadius: BorderRadius.circular(999)),
+                child: Text(b.paymentLabel, style: inter(13, tagFg, weight: FontWeight.w600)),
+              ),
+            ],
+          ),
+          const SizedBox(height: 4),
+          FittedBox(
+            fit: BoxFit.scaleDown,
+            alignment: Alignment.centerLeft,
+            child: AnimatedNumber(
+              value: b.hasDue ? b.balance : b.total,
+              format: money,
+              style: inter(
+                44,
+                b.isDue ? c.due : c.ink,
+                weight: FontWeight.w600,
+                spacing: -1.6,
+                height: 1.15,
+              ).copyWith(fontFeatures: clarityTabular),
+            ),
+          ),
+          if (b.priced) ...[
+            const SizedBox(height: 10),
+            Semantics(
+              label: '${money(b.paid)} of ${money(b.total)} paid',
+              child: ExcludeSemantics(
+                child: ClipRRect(
+                  borderRadius: BorderRadius.circular(3),
+                  child: LinearProgressIndicator(
+                    value: (b.paid / b.total).clamp(0.0, 1.0),
+                    minHeight: 6,
+                    backgroundColor: c.track,
+                    color: c.paid,
+                  ),
+                ),
+              ),
+            ),
+          ],
+          const SizedBox(height: 10),
+          Text(
+            !b.priced
+                ? 'Add prices with ✎ Edit when they’re known'
+                : b.hasDue
+                ? 'of ${money(b.total)} · ${money(b.paid)} paid'
+                : 'Fully paid${billed && b.deliveryDate != null ? ' · delivered ${formatDate(b.deliveryDate!)}' : ''}',
+            style: inter(14, c.secondary).copyWith(fontFeatures: clarityTabular),
+          ),
+        ],
+      ),
+    );
+
+    // Once delivered, a line that says where the bill stands.
+    final Widget? stamp = !billed || !b.priced
+        ? null
+        : !b.hasDue
+        ? Container(
+            padding: const EdgeInsets.fromLTRB(14, 12, 14, 12),
+            decoration: BoxDecoration(color: paidSoft, borderRadius: BorderRadius.circular(16)),
+            child: Row(
+              children: [
+                IconTile(
+                  icon: const Icon(Icons.check_rounded, color: Colors.white, size: 18),
+                  color: c.paid,
+                  size: 32,
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text('Delivered and paid', style: inter(15, c.paid, weight: FontWeight.w600)),
+                      Text(
+                        'The bill is ready to share with ${b.customerName.split(' ').first}.',
+                        style: inter(13.5, c.paid),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+          )
+        : Container(
+            padding: const EdgeInsets.fromLTRB(14, 6, 6, 6),
+            decoration: BoxDecoration(color: c.dueSoft, borderRadius: BorderRadius.circular(16)),
+            child: Row(
+              children: [
+                Container(
+                  width: 8,
+                  height: 8,
+                  decoration: BoxDecoration(color: c.due, shape: BoxShape.circle),
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(vertical: 8),
+                    child: Text(
+                      '${b.deliveryDate == null ? 'Delivered' : 'Delivered ${formatDate(b.deliveryDate!)}'}. '
+                      '${money(b.balance)} still to collect.',
+                      style: inter(14.5, c.due, weight: FontWeight.w500).copyWith(fontFeatures: clarityTabular),
+                    ),
+                  ),
+                ),
+                if (mobile) TopBarButton(label: 'Remind', bold: true, onPressed: () => _whatsAppDue(context, ref)),
+              ],
+            ),
+          );
+
+    final customer = ClarityGroup(
+      children: [
+        InkWell(
+          onTap: () => context.push('/customers/${b.customerId}'),
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(16, 12, 10, 12),
+            child: Row(
+              children: [
+                InitialsAvatar(name: b.customerName, size: 44),
+                const SizedBox(width: 14),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        b.customerName,
+                        style: inter(16, c.ink, weight: FontWeight.w500),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                      Text(
+                        [if (mobile) b.customerMobile, formatDate(b.date)].join(' · '),
+                        style: inter(14, c.secondary).copyWith(fontFeatures: clarityTabular),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ],
+                  ),
+                ),
+                if (mobile) ...[
+                  _SoftIcon(
+                    icon: Icons.call_outlined,
+                    tooltip: 'Call ${b.customerName}',
+                    onTap: () => callNumber(context, b.customerMobile),
+                  ),
+                  const SizedBox(width: 8),
+                  _SoftIcon(
+                    icon: Icons.chat_bubble_outline_rounded,
+                    tooltip: 'WhatsApp ${b.customerName}',
+                    onTap: () => openWhatsApp(context, b.customerMobile),
+                  ),
+                ] else
+                  Icon(Icons.chevron_right_rounded, size: 22, color: c.secondary.withValues(alpha: 0.6)),
+              ],
+            ),
+          ),
+        ),
+      ],
+    );
+
+    final status = Container(
+      padding: const EdgeInsets.fromLTRB(8, 16, 8, 12),
+      decoration: card(),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            children: [
+              for (var i = 0; i < steps.length; i++)
+                Expanded(
+                  child: _Step(
+                    label: steps[i].label,
+                    done: i <= current,
+                    active: i == current,
+                    first: i == 0,
+                    last: i == steps.length - 1,
+                    color: b.status == OrderStatus.delivered ? c.paid : c.accent,
+                    onTap: () => _setStatus(context, ref, steps[i]),
+                  ),
+                ),
+            ],
+          ),
+          // Ready: tell the customer, when the shop chooses to.
+          if (b.status == OrderStatus.ready) ...[
+            const SizedBox(height: 14),
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 8),
+              child: FilledButton.icon(
+                onPressed: mobile ? () => _whatsAppReady(context, ref) : null,
+                style: FilledButton.styleFrom(
+                  backgroundColor: c.accentSoft,
+                  foregroundColor: c.accentText,
+                  disabledBackgroundColor: c.field,
+                  disabledForegroundColor: c.secondary,
+                  elevation: 0,
+                  minimumSize: const Size.fromHeight(46),
+                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                  textStyle: inter(15, c.accentText, weight: FontWeight.w600),
+                ),
+                icon: const Icon(Icons.chat_bubble_outline_rounded, size: 19),
+                label: const Text('Send “ready” message'),
+              ),
+            ),
+            if (!mobile)
+              Padding(
+                padding: const EdgeInsets.only(top: 6),
+                child: Text(
+                  'No mobile number saved for ${b.customerName}.',
+                  textAlign: TextAlign.center,
+                  style: inter(13, c.secondary),
+                ),
+              ),
+          ] else if (b.status != OrderStatus.delivered) ...[
+            const SizedBox(height: 10),
+            Text('Tap a step to set it', textAlign: TextAlign.center, style: inter(13, c.secondary)),
+          ],
+        ],
+      ),
+    );
+
+    final items = Container(
+      decoration: card(),
+      child: Column(
+        children: [
+          for (var i = 0; i < b.items.length; i++) ...[
+            if (i > 0) Divider(height: 1, thickness: 1, indent: 16, color: c.hairline),
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(b.items[i].name, style: inter(16, c.ink, weight: FontWeight.w500)),
+                        Text(
+                          '${b.items[i].qty} × ${money(b.items[i].rate)}',
+                          style: inter(14, c.secondary).copyWith(fontFeatures: clarityTabular),
+                        ),
+                      ],
+                    ),
+                  ),
+                  Text(
+                    money(b.items[i].amount),
+                    style: inter(16, c.ink, weight: FontWeight.w600).copyWith(fontFeatures: clarityTabular),
+                  ),
+                ],
+              ),
+            ),
+          ],
+          if (b.items.isNotEmpty) Divider(height: 1, thickness: 1, indent: 16, endIndent: 16, color: c.hairline),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 6, 16, 8),
+            child: Column(
+              children: [
+                if (b.items.isEmpty)
+                  Padding(
+                    padding: const EdgeInsets.symmetric(vertical: 8),
+                    child: Align(
+                      alignment: Alignment.centerLeft,
+                      child: Text('No items yet', style: inter(15, c.secondary)),
+                    ),
+                  ),
+                ClarityKeyValue('Subtotal', money(b.subtotal)),
+                if (b.discountAmount > 0)
+                  ClarityKeyValue(
+                    'Discount${b.discountType == DiscountType.percent ? ' (${b.discountValue.toStringAsFixed(0)}%)' : ''}',
+                    '− ${money(b.discountAmount)}',
+                  ),
+                ClarityKeyValue('Total', money(b.total), strong: true),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+
+    final payments = Container(
+      padding: const EdgeInsets.fromLTRB(16, 6, 16, 8),
+      decoration: card(),
+      child: Column(
+        children: [
+          if (b.payments.isEmpty)
+            Padding(
+              padding: const EdgeInsets.symmetric(vertical: 8),
+              child: Align(
+                alignment: Alignment.centerLeft,
+                child: Text('No payment received yet', style: inter(15, c.secondary)),
+              ),
+            ),
+          for (final p in b.payments)
+            ClarityKeyValue('${formatDate(p.date)} · ${p.mode.label}', money(p.amount), color: c.paid),
+          Divider(height: 14, thickness: 1, color: c.hairline),
+          ClarityKeyValue(
+            !b.hasDue ? 'Balance' : (billed ? 'Balance due' : 'To pay on pick-up'),
+            b.hasDue ? money(b.balance) : 'Nil',
+            strong: true,
+            color: !b.hasDue ? c.paid : (billed ? c.due : null),
+          ),
+        ],
+      ),
+    );
+
+    final Widget bottom = billed
+        // The bill: get it to the customer, and settle what's owed.
+        ? (b.hasDue
+              ? Row(
+                  children: [
+                    _SquareButton(
+                      icon: Icons.file_download_outlined,
+                      tooltip: 'Download PDF',
+                      onTap: () => _download(context, ref),
+                    ),
+                    const SizedBox(width: 8),
+                    _SquareButton(
+                      icon: Icons.ios_share_rounded,
+                      tooltip: 'Share bill',
+                      onTap: () => _sharePdf(context, ref),
+                    ),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: ClarityButton(
+                        label: 'Mark as paid',
+                        onPressed: () => _receive(context, ref, title: 'Mark as paid', action: 'Mark as paid'),
+                      ),
+                    ),
+                  ],
+                )
+              : Row(
+                  children: [
+                    Expanded(
+                      child: _WideButton(
+                        icon: Icons.file_download_outlined,
+                        label: 'Download',
+                        plain: true,
+                        onTap: () => _download(context, ref),
+                      ),
+                    ),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: _WideButton(
+                        icon: Icons.ios_share_rounded,
+                        label: 'Share bill',
+                        onTap: () => _sharePdf(context, ref),
+                      ),
+                    ),
+                  ],
+                ))
+        // The order: take money any time, and move it on a step.
+        : Row(
+            children: [
+              if (b.hasDue) ...[
+                Expanded(
+                  child: ClarityButton(
+                    label: 'Take payment',
+                    kind: ClarityButtonKind.plain,
+                    onPressed: () => _receive(context, ref, title: 'Take payment'),
+                  ),
+                ),
+                const SizedBox(width: 10),
+              ],
+              Expanded(
+                child: _WideButton(
+                  icon: nextStep!.$2 == OrderStatus.delivered ? Icons.handshake_outlined : Icons.arrow_forward_rounded,
+                  label: nextStep.$1,
+                  trailingIcon: true,
+                  onTap: () => _setStatus(context, ref, nextStep.$2),
+                ),
+              ),
+            ],
+          );
+
+    return ClarityPage(
       actions: [
-        IconButton(tooltip: 'Edit', onPressed: () => context.push('/bills/${b.id}/edit'), icon: const Icon(Icons.edit_outlined)),
+        _SoftIcon(
+          icon: Icons.edit_outlined,
+          tooltip: 'Edit',
+          plain: true,
+          onTap: () => context.push('/bills/${b.id}/edit'),
+        ),
+        const SizedBox(width: 8),
         PopupMenuButton<String>(
           tooltip: 'More',
+          color: c.surface,
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(CRadius.card)),
+          position: PopupMenuPosition.under,
           onSelected: (v) => switch (v) {
             'share' => _sharePdf(context, ref),
             'download' => _download(context, ref),
@@ -242,281 +642,203 @@ class _BillDetail extends ConsumerWidget {
           itemBuilder: (_) => [
             // On the bill these are buttons; an order's PDF is its order slip.
             if (!billed) ...[
-              const PopupMenuItem(value: 'share', child: Text('Share order as PDF')),
-              const PopupMenuItem(value: 'download', child: Text('Download order PDF')),
+              _menuItem(context, 'share', Icons.ios_share_rounded, 'Share order as PDF'),
+              _menuItem(context, 'download', Icons.file_download_outlined, 'Download order PDF'),
             ],
-            const PopupMenuItem(value: 'print', child: Text('Print')),
-            if (b.isDue && b.customerMobile.isNotEmpty)
-              const PopupMenuItem(value: 'due', child: Text('Message: payment reminder')),
+            _menuItem(context, 'print', Icons.print_outlined, 'Print'),
+            if (b.isDue && mobile)
+              _menuItem(context, 'due', Icons.chat_bubble_outline_rounded, 'Message: payment reminder'),
             const PopupMenuDivider(),
-            PopupMenuItem(value: 'delete', child: Text('Delete order', style: TextStyle(color: t.danger))),
+            _menuItem(context, 'delete', Icons.delete_outline_rounded, 'Delete order', danger: true),
           ],
-        ),
-      ],
-      bottomBar: BottomActionBar(
-        child: billed
-            // The bill: get it to the customer, and settle what's owed.
-            ? Row(
-                children: b.hasDue
-                    ? [
-                        IconButton.outlined(
-                          tooltip: 'Download PDF',
-                          constraints: const BoxConstraints.tightFor(width: 52, height: 52),
-                          onPressed: () => _download(context, ref),
-                          icon: const Icon(Icons.file_download_outlined),
-                        ),
-                        const SizedBox(width: Space.sm),
-                        IconButton.outlined(
-                          tooltip: 'Share bill',
-                          constraints: const BoxConstraints.tightFor(width: 52, height: 52),
-                          onPressed: () => _sharePdf(context, ref),
-                          icon: const Icon(Icons.ios_share_rounded),
-                        ),
-                        const SizedBox(width: Space.md),
-                        Expanded(
-                          child: FilledButton(
-                            onPressed: () => _receive(context, ref, title: 'Mark as paid', action: 'Mark as paid'),
-                            child: const Text('Mark as paid'),
-                          ),
-                        ),
-                      ]
-                    : [
-                        Expanded(
-                          child: OutlinedButton.icon(
-                            style: OutlinedButton.styleFrom(minimumSize: tall),
-                            onPressed: () => _download(context, ref),
-                            icon: const Icon(Icons.file_download_outlined, size: 20),
-                            label: const Text('Download'),
-                          ),
-                        ),
-                        const SizedBox(width: Space.md),
-                        Expanded(
-                          child: FilledButton.icon(
-                            onPressed: () => _sharePdf(context, ref),
-                            icon: const Icon(Icons.ios_share_rounded, size: 20),
-                            label: const Text('Share bill'),
-                          ),
-                        ),
-                      ],
-              )
-            // The order: take money any time, and move it on a step.
-            : Row(
-                children: [
-                  if (b.hasDue) ...[
-                    Expanded(
-                      child: OutlinedButton(
-                        style: OutlinedButton.styleFrom(minimumSize: tall),
-                        onPressed: () => _receive(context, ref),
-                        child: const Text('Take payment'),
-                      ),
-                    ),
-                    const SizedBox(width: Space.md),
-                  ],
-                  Expanded(
-                    child: FilledButton.icon(
-                      onPressed: () => _setStatus(context, ref, nextStep.$2),
-                      icon: Icon(
-                        nextStep!.$2 == OrderStatus.delivered ? Icons.handshake_outlined : Icons.arrow_forward_rounded,
-                        size: 20,
-                      ),
-                      label: Text(nextStep.$1),
-                    ),
-                  ),
-                ],
-              ),
-      ),
-      slivers: [
-        SliverPadding(
-          padding: const EdgeInsets.symmetric(horizontal: Space.page),
-          sliver: SliverList.list(
-            children: [
-              if (b.hasTemporaryNumber)
-                const AfterDelay(
-                  child: Padding(
-                    padding: EdgeInsets.only(bottom: Space.md),
-                    child: Note(
-                      icon: Icons.cloud_off_outlined,
-                      tone: 'warning',
-                      text: 'Saved offline with a temporary number. The permanent order number is given automatically '
-                          'when you’re back online.',
-                    ),
-                  ),
-                ),
-              FadeSlideIn(
-                child: Panel(
-                  padding: const EdgeInsets.all(Space.xl - 4),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Row(
-                        children: [
-                          Expanded(
-                            child: Text(
-                              !b.hasDue ? 'TOTAL' : (billed ? 'BALANCE DUE' : 'TO PAY ON PICK-UP'),
-                              style: context.text.labelSmall,
-                            ),
-                          ),
-                          // Paid / Partly paid / Unpaid, as stamped on the bill.
-                          Tag(
-                            b.paymentLabel,
-                            fg: !b.priced ? t.textSecondary : (!b.hasDue ? t.success : (billed ? t.danger : t.textSecondary)),
-                            bg: !b.priced ? t.surfaceMuted : (!b.hasDue ? t.successSoft : (billed ? t.dangerSoft : t.surfaceMuted)),
-                          ),
-                        ],
-                      ),
-                      const SizedBox(height: Space.sm),
-                      AnimatedNumber(
-                        value: b.hasDue ? b.balance : b.total,
-                        format: money,
-                        style: context.text.displaySmall?.copyWith(color: b.isDue ? t.danger : t.text, fontFeatures: tabular),
-                      ),
-                      const SizedBox(height: Space.xs),
-                      Text(
-                        !b.priced
-                            ? 'Add prices with ✎ Edit when they’re known'
-                            : b.hasDue
-                            ? 'of ${money(b.total)}  ·  ${money(b.paid)} paid'
-                            : 'Fully paid${billed && b.deliveryDate != null ? '  ·  delivered ${formatDate(b.deliveryDate!)}' : ''}',
-                        style: context.text.bodyMedium?.copyWith(fontFeatures: tabular),
-                      ),
-                    ],
-                  ),
-                ),
-              ),
-              const SizedBox(height: Space.md),
-              Group(
-                children: [
-                  GroupRow(
-                    leading: Avatar(initialsOf(b.customerName)),
-                    title: b.customerName,
-                    subtitle: [if (b.customerMobile.isNotEmpty) b.customerMobile, formatDate(b.date)].join('  ·  '),
-                    chevron: true,
-                    onTap: () => context.push('/customers/${b.customerId}'),
-                  ),
-                ],
-              ),
-              SectionLabel(
-                'Order status',
-                trailing: due == null
-                    ? null
-                    : Text(
-                        due.text,
-                        style: context.text.labelMedium?.copyWith(
-                          color: due.late ? t.danger : (due.today ? t.warning : null),
-                          fontWeight: due.late || due.today ? FontWeight.w700 : null,
-                        ),
-                      ),
-              ),
-              Panel(
-                padding: const EdgeInsets.fromLTRB(Space.md, Space.lg, Space.md, Space.md),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    Row(
-                      children: [
-                        for (var i = 0; i < steps.length; i++)
-                          Expanded(
-                            child: _Step(
-                              label: steps[i].label,
-                              done: i <= current,
-                              active: i == current,
-                              first: i == 0,
-                              last: i == steps.length - 1,
-                              onTap: () => _setStatus(context, ref, steps[i]),
-                            ),
-                          ),
-                      ],
-                    ),
-                    // Ready: tell the customer, when the shop chooses to.
-                    if (b.status == OrderStatus.ready) ...[
-                      const SizedBox(height: Space.md),
-                      OutlinedButton.icon(
-                        onPressed: b.customerMobile.isEmpty ? null : () => _whatsAppReady(context, ref),
-                        icon: const Icon(Icons.chat_bubble_outline_rounded, size: 19),
-                        label: const Text('Send “ready” message'),
-                      ),
-                      if (b.customerMobile.isEmpty)
-                        Padding(
-                          padding: const EdgeInsets.only(top: Space.xs),
-                          child: Text(
-                            'No mobile number saved for ${b.customerName}.',
-                            textAlign: TextAlign.center,
-                            style: context.text.bodySmall,
-                          ),
-                        ),
-                    ],
-                  ],
-                ),
-              ),
-              if (b.prescriptionId != null) ...[
-                const SectionLabel('Eye power'),
-                _OrderPower(prescriptionId: b.prescriptionId!),
-              ],
-              const SectionLabel('Items'),
-              Panel(
-                padding: const EdgeInsets.symmetric(horizontal: Space.lg, vertical: Space.sm),
-                child: Column(
-                  children: [
-                    for (final i in b.items)
-                      Padding(
-                        padding: const EdgeInsets.symmetric(vertical: 9),
-                        child: Row(
-                          children: [
-                            Expanded(
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  Text(i.name, style: context.text.bodyLarge?.copyWith(fontWeight: FontWeight.w500, height: 1.3)),
-                                  Text('${i.qty} × ${money(i.rate)}', style: context.text.bodyMedium?.copyWith(fontFeatures: tabular)),
-                                ],
-                              ),
-                            ),
-                            Text(money(i.amount), style: context.text.titleSmall?.copyWith(fontFeatures: tabular)),
-                          ],
-                        ),
-                      ),
-                    Divider(color: t.border, height: Space.lg),
-                    KeyValue('Subtotal', money(b.subtotal)),
-                    if (b.discountAmount > 0)
-                      KeyValue(
-                        'Discount${b.discountType == DiscountType.percent ? ' (${b.discountValue.toStringAsFixed(0)}%)' : ''}',
-                        '− ${money(b.discountAmount)}',
-                      ),
-                    KeyValue('Total', money(b.total), strong: true),
-                    const SizedBox(height: Space.xs),
-                  ],
-                ),
-              ),
-              const SectionLabel('Payments'),
-              Panel(
-                padding: const EdgeInsets.symmetric(horizontal: Space.lg, vertical: Space.sm),
-                child: Column(
-                  children: [
-                    if (b.payments.isEmpty)
-                      Padding(
-                        padding: const EdgeInsets.symmetric(vertical: 9),
-                        child: Align(alignment: Alignment.centerLeft, child: Text('No payment received yet', style: context.text.bodyMedium)),
-                      ),
-                    for (final p in b.payments) KeyValue('${formatDate(p.date)}  ·  ${p.mode.label}', money(p.amount), padding: 8),
-                    Divider(color: t.border, height: Space.lg),
-                    KeyValue(
-                      !b.hasDue ? 'Balance' : (billed ? 'Balance due' : 'To pay on pick-up'),
-                      b.hasDue ? money(b.balance) : 'Nil',
-                      strong: true,
-                      color: !b.hasDue ? t.success : (billed ? t.danger : null),
-                    ),
-                    const SizedBox(height: Space.xs),
-                  ],
-                ),
-              ),
-              if (b.notes.isNotEmpty) ...[
-                const SectionLabel('Private notes'),
-                Note(text: b.notes, icon: Icons.lock_outline_rounded),
-              ],
-            ],
+          child: Container(
+            width: 40,
+            height: 40,
+            decoration: BoxDecoration(color: c.surface, shape: BoxShape.circle),
+            child: Icon(Icons.more_horiz_rounded, color: c.ink, size: 22),
           ),
         ),
       ],
+      bottom: bottom,
+      children: [
+        Semantics(
+          header: true,
+          child: Text(
+            b.billNo,
+            style: inter(
+              32,
+              c.ink,
+              weight: FontWeight.w700,
+              spacing: -1,
+              height: 1.15,
+            ).copyWith(fontFeatures: clarityTabular),
+          ),
+        ),
+        const SizedBox(height: 4),
+        Text('${billed ? 'Bill' : 'Order'} · ${formatDate(b.date)}', style: inter(15, c.secondary)),
+        const SizedBox(height: 18),
+        if (b.hasTemporaryNumber)
+          const AfterDelay(
+            child: Padding(
+              padding: EdgeInsets.only(bottom: 12),
+              child: ClarityNotice(
+                icon: Icons.cloud_off_outlined,
+                text:
+                    'Saved offline with a temporary number. The permanent order number is given automatically '
+                    'when you’re back online.',
+              ),
+            ),
+          ),
+        FadeSlideIn(child: hero),
+        if (stamp != null) ...[const SizedBox(height: 12), stamp],
+        const SizedBox(height: 12),
+        customer,
+        ClaritySectionLabel(
+          'Order status',
+          trailing: due == null
+              ? (billed && b.deliveryDate != null
+                    ? Text(
+                        'Delivered ${formatDate(b.deliveryDate!)}',
+                        style: inter(14, c.paid, weight: FontWeight.w600),
+                      )
+                    : null)
+              : Text(
+                  due.text,
+                  style: inter(14, due.late ? c.due : (due.today ? c.waiting : c.accentText), weight: FontWeight.w600),
+                ),
+        ),
+        status,
+        if (b.prescriptionId != null) ...[
+          const ClaritySectionLabel('Eye power'),
+          _OrderPower(prescriptionId: b.prescriptionId!),
+        ],
+        const ClaritySectionLabel('Items'),
+        items,
+        const ClaritySectionLabel('Payments'),
+        payments,
+        if (b.notes.isNotEmpty) ...[
+          const ClaritySectionLabel('Private notes'),
+          Container(
+            padding: const EdgeInsets.fromLTRB(14, 14, 16, 14),
+            decoration: card(),
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Icon(Icons.lock_outline_rounded, size: 18, color: c.secondary),
+                const SizedBox(width: 10),
+                Expanded(child: Text(b.notes, style: inter(15, c.ink, height: 1.45))),
+              ],
+            ),
+          ),
+        ],
+      ],
+    );
+  }
+
+  PopupMenuItem<String> _menuItem(
+    BuildContext context,
+    String value,
+    IconData icon,
+    String label, {
+    bool danger = false,
+  }) {
+    final c = Clarity.of(context);
+    final color = danger ? c.due : c.ink;
+    return PopupMenuItem(
+      value: value,
+      child: Row(
+        children: [
+          Icon(icon, size: 20, color: color),
+          const SizedBox(width: 14),
+          Text(label, style: inter(16, color, weight: danger ? FontWeight.w500 : FontWeight.w400)),
+        ],
+      ),
+    );
+  }
+}
+
+/// A round 40dp button: soft blue (call, WhatsApp) or white (edit).
+class _SoftIcon extends StatelessWidget {
+  const _SoftIcon({required this.icon, required this.tooltip, required this.onTap, this.plain = false});
+  final IconData icon;
+  final String tooltip;
+  final VoidCallback onTap;
+  final bool plain;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = Clarity.of(context);
+    return IconButton(
+      tooltip: tooltip,
+      onPressed: onTap,
+      style: IconButton.styleFrom(
+        backgroundColor: plain ? c.surface : c.accentSoft,
+        fixedSize: const Size.square(40),
+        minimumSize: const Size.square(40),
+      ),
+      icon: Icon(icon, size: 19, color: plain ? c.ink : c.accentText),
+    );
+  }
+}
+
+/// A 56dp square white button with an icon, beside the main one.
+class _SquareButton extends StatelessWidget {
+  const _SquareButton({required this.icon, required this.tooltip, required this.onTap});
+  final IconData icon;
+  final String tooltip;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = Clarity.of(context);
+    return IconButton(
+      tooltip: tooltip,
+      onPressed: onTap,
+      style: IconButton.styleFrom(
+        backgroundColor: c.surface,
+        fixedSize: const Size.square(56),
+        minimumSize: const Size.square(56),
+        side: BorderSide(color: c.ink.withValues(alpha: 0.08)),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(CRadius.button)),
+      ),
+      icon: Icon(icon, size: 22, color: c.ink),
+    );
+  }
+}
+
+/// A 56dp button with an icon and a label: blue, or white when [plain].
+class _WideButton extends StatelessWidget {
+  const _WideButton({
+    required this.icon,
+    required this.label,
+    required this.onTap,
+    this.plain = false,
+    this.trailingIcon = false,
+  });
+  final IconData icon;
+  final String label;
+  final VoidCallback onTap;
+  final bool plain;
+  final bool trailingIcon;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = Clarity.of(context);
+    final fg = plain ? c.ink : c.onAccent;
+    return FilledButton.icon(
+      onPressed: onTap,
+      iconAlignment: trailingIcon ? IconAlignment.end : IconAlignment.start,
+      style: FilledButton.styleFrom(
+        backgroundColor: plain ? c.surface : c.accent,
+        foregroundColor: fg,
+        elevation: 0,
+        minimumSize: const Size.fromHeight(56),
+        side: plain ? BorderSide(color: c.ink.withValues(alpha: 0.08)) : null,
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(CRadius.button)),
+        textStyle: inter(17, fg, weight: FontWeight.w600, spacing: -0.1),
+      ),
+      icon: Icon(icon, size: 20),
+      label: Text(label),
     );
   }
 }
@@ -529,6 +851,7 @@ class _Step extends StatelessWidget {
     required this.active,
     required this.first,
     required this.last,
+    required this.color,
     required this.onTap,
   });
   final String label;
@@ -536,49 +859,56 @@ class _Step extends StatelessWidget {
   final bool active;
   final bool first;
   final bool last;
+  final Color color;
   final VoidCallback onTap;
 
   @override
   Widget build(BuildContext context) {
-    final t = context.tokens;
-    final line = done ? t.accent : t.border;
+    final c = Clarity.of(context);
+    final off = c.track;
     return Semantics(
       button: true,
       selected: active,
       label: 'Set status $label',
+      excludeSemantics: true,
       child: InkWell(
-        borderRadius: BorderRadius.circular(Radii.sm),
+        borderRadius: BorderRadius.circular(10),
         onTap: onTap,
         child: Padding(
-          padding: const EdgeInsets.symmetric(vertical: Space.xs),
+          padding: const EdgeInsets.symmetric(vertical: 4),
           child: Column(
             children: [
-              Row(
-                children: [
-                  Expanded(child: Container(height: 2, color: first ? Colors.transparent : line)),
-                  AnimatedContainer(
-                    duration: Motion.medium,
-                    curve: Motion.enter,
-                    width: active ? 22 : 14,
-                    height: active ? 22 : 14,
-                    decoration: BoxDecoration(
-                      color: done ? t.accent : t.surface,
-                      shape: BoxShape.circle,
-                      border: Border.all(color: done ? t.accent : t.border, width: 2),
+              SizedBox(
+                height: 24,
+                child: Row(
+                  children: [
+                    Expanded(child: Container(height: 3, color: first ? Colors.transparent : (done ? color : off))),
+                    AnimatedContainer(
+                      duration: Motion.medium,
+                      curve: Motion.enter,
+                      width: done ? 24 : 16,
+                      height: done ? 24 : 16,
+                      decoration: BoxDecoration(
+                        color: done ? color : c.surface,
+                        shape: BoxShape.circle,
+                        border: done ? null : Border.all(color: off, width: 2),
+                      ),
+                      child: done ? const Icon(Icons.check_rounded, size: 15, color: Colors.white) : null,
                     ),
-                    child: active ? Icon(Icons.check_rounded, size: 14, color: t.onAccent) : null,
-                  ),
-                  Expanded(child: Container(height: 2, color: last ? Colors.transparent : (done && !active ? t.accent : t.border))),
-                ],
+                    Expanded(
+                      child: Container(height: 3, color: last ? Colors.transparent : (done && !active ? color : off)),
+                    ),
+                  ],
+                ),
               ),
-              const SizedBox(height: Space.sm),
+              const SizedBox(height: 8),
               Text(
                 label,
                 textAlign: TextAlign.center,
-                style: context.text.labelMedium?.copyWith(
-                  fontSize: 12,
-                  color: active ? t.text : (done ? t.textSecondary : t.textTertiary),
-                  fontWeight: active ? FontWeight.w600 : FontWeight.w500,
+                style: inter(
+                  13,
+                  active ? c.ink : (done ? c.secondary : c.secondary.withValues(alpha: 0.7)),
+                  weight: active ? FontWeight.w600 : FontWeight.w500,
                 ),
               ),
             ],
@@ -596,44 +926,53 @@ class _OrderPower extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final t = context.tokens;
+    final c = Clarity.of(context);
     final rx = ref.watch(prescriptionProvider(prescriptionId));
     final p = rx.value;
-    return Container(
-      decoration: BoxDecoration(
-        color: t.surface,
-        borderRadius: BorderRadius.circular(Radii.lg),
-        border: Border.all(color: t.border),
-      ),
-      child: Pressable(
+    return Material(
+      color: c.surface,
+      borderRadius: BorderRadius.circular(CRadius.card),
+      clipBehavior: Clip.antiAlias,
+      child: InkWell(
         onTap: p == null ? null : () => context.push('/prescriptions/$prescriptionId'),
         child: Padding(
-          padding: const EdgeInsets.fromLTRB(Space.lg, Space.md, Space.md, Space.md),
+          padding: const EdgeInsets.fromLTRB(16, 12, 10, 14),
           child: p == null
               ? (rx.isLoading
-                  ? const SkeletonBox(height: 80)
-                  : Text(
-                      rx.hasError ? 'Couldn’t load the prescription.' : 'Its prescription was deleted.',
-                      style: context.text.bodyMedium,
-                    ))
+                    ? const SizedBox(height: 80)
+                    : Text(
+                        rx.hasError ? 'Couldn’t load the prescription.' : 'Its prescription was deleted.',
+                        style: inter(15, c.secondary),
+                      ))
               : Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
                     Row(
                       children: [
-                        Expanded(child: Text('${p.rxNo}  ·  ${formatDate(p.date)}', style: context.text.titleSmall)),
-                        Icon(Icons.chevron_right_rounded, color: t.textTertiary),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(p.rxNo, style: inter(16, c.ink, weight: FontWeight.w600)),
+                              Text(formatDate(p.date), style: inter(14, c.secondary)),
+                            ],
+                          ),
+                        ),
+                        Icon(Icons.chevron_right_rounded, size: 22, color: c.secondary.withValues(alpha: 0.6)),
                       ],
                     ),
-                    const SizedBox(height: Space.sm),
+                    Divider(height: 22, thickness: 1, color: c.hairline, endIndent: 6),
                     p.hasPower
-                        ? PowerTable(right: p.right, left: p.left, compact: true)
-                        : Text('Photo only. Tap to see it.', style: context.text.bodyMedium),
+                        ? Padding(
+                            padding: const EdgeInsets.only(right: 6),
+                            child: PowerTable(right: p.right, left: p.left, compact: true),
+                          )
+                        : Text('Photo only. Tap to see it.', style: inter(15, c.secondary)),
                     if (p.ipdDistance case final ipd?) ...[
-                      const SizedBox(height: Space.sm),
+                      const SizedBox(height: 8),
                       Text(
                         'IPD ${ipd.toStringAsFixed(ipd % 1 == 0 ? 0 : 1)} mm',
-                        style: context.text.bodyMedium?.copyWith(fontFeatures: tabular),
+                        style: inter(14, c.secondary).copyWith(fontFeatures: clarityTabular),
                       ),
                     ],
                   ],
@@ -674,71 +1013,80 @@ class _DeliverSheetState extends State<_DeliverSheet> {
 
   @override
   Widget build(BuildContext context) {
-    final t = context.tokens;
+    final c = Clarity.of(context);
     final b = widget.bill;
     final v = _value;
     final tooMuch = v != null && v > b.balance + 0.009;
     return Padding(
-      padding: EdgeInsets.fromLTRB(Space.page, 0, Space.page, MediaQuery.viewInsetsOf(context).bottom + Space.xl),
+      padding: EdgeInsets.fromLTRB(20, 0, 20, MediaQuery.viewInsetsOf(context).bottom + 24),
       child: SingleChildScrollView(
         child: Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            Text('Deliver ${b.billNo}', style: context.text.titleLarge),
-            const SizedBox(height: 2),
-            Text(
-              b.hasDue
+            SheetTitle(
+              'Deliver ${b.billNo}',
+              subtitle: b.hasDue
                   ? '${b.customerName} has ${money(b.balance)} to pay.'
                   : '${b.customerName} has paid in full. Delivering makes this the bill.',
-              style: context.text.bodyMedium?.copyWith(fontFeatures: tabular),
             ),
             if (b.hasDue) ...[
-              const SizedBox(height: Space.lg),
-              TextField(
+              const SizedBox(height: 18),
+              AmountField(
                 controller: _amount,
-                keyboardType: const TextInputType.numberWithOptions(decimal: true),
-                inputFormatters: [FilteringTextInputFormatter.allow(RegExp(r'^\d*\.?\d{0,2}'))],
-                style: context.text.headlineSmall?.copyWith(fontFeatures: tabular),
+                label: 'Collected now',
+                errorText: tooMuch ? 'More than the ${money(b.balance)} to pay' : null,
                 onChanged: (_) => setState(() {}),
-                decoration: InputDecoration(
-                  labelText: 'Collected now',
-                  prefixText: '₹  ',
-                  errorText: tooMuch ? 'More than the ${money(b.balance)} to pay' : null,
-                ),
               ),
-              const SizedBox(height: Space.lg),
-              const FieldLabel('Paid by'),
-              Segmented<PaymentMode>(
+              const SizedBox(height: 10),
+              FullAmountChip(amount: b.balance, onTap: () => setState(() => _amount.text = _plain(b.balance))),
+              const SizedBox(height: 18),
+              const FieldCaption('Paid by'),
+              ClaritySegmented<PaymentMode>(
                 values: PaymentMode.values,
                 selected: _mode,
                 label: (m) => m.label,
                 onChanged: (m) => setState(() => _mode = m),
               ),
-              const SizedBox(height: Space.xl),
-              FilledButton(
+              const SizedBox(height: 22),
+              ClarityButton(
+                label: v == null || tooMuch
+                    ? 'Collect and deliver'
+                    : (v >= b.balance - 0.009 ? 'Collect ${money(v)} and deliver' : 'Collect ${money(v)}, rest due'),
                 onPressed: v == null || tooMuch
                     ? null
                     : () => Navigator.pop(context, (payment: Payment(amount: v, mode: _mode, date: DateTime.now()))),
-                child: Text(v == null || tooMuch
-                    ? 'Collect and deliver'
-                    : (v >= b.balance - 0.009 ? 'Collect ${money(v)} and deliver' : 'Collect ${money(v)}, rest due')),
               ),
-              const SizedBox(height: Space.sm),
+              const SizedBox(height: 6),
               TextButton(
                 onPressed: () => Navigator.pop(context, (payment: null)),
-                child: Text('Deliver, ${money(b.balance)} to be paid later', style: TextStyle(color: t.danger)),
+                style: TextButton.styleFrom(
+                  foregroundColor: c.due,
+                  minimumSize: const Size.fromHeight(48),
+                  textStyle: inter(16, c.due, weight: FontWeight.w600),
+                ),
+                child: Text('Deliver, ${money(b.balance)} to be paid later'),
               ),
             ] else ...[
-              const SizedBox(height: Space.xl),
-              FilledButton(
-                onPressed: () => Navigator.pop(context, (payment: null)),
-                child: const Text('Deliver'),
-              ),
+              const SizedBox(height: 22),
+              ClarityButton(label: 'Deliver', onPressed: () => Navigator.pop(context, (payment: null))),
             ],
           ],
         ),
       ),
     );
   }
+}
+
+/// Tells the customer on WhatsApp that their order is ready, with any balance.
+/// Sent from the order's page and from its card on the Orders tab.
+Future<void> sendReadyMessage(BuildContext context, WidgetRef ref, Bill bill) async {
+  final shop = ref.loaded(settingsProvider) ?? await ref.read(settingsRepositoryProvider).get();
+  if (!context.mounted) return;
+  await openWhatsApp(
+    context,
+    bill.customerMobile,
+    'Hello ${bill.customerName}, your order (${bill.billNo}) is ready for pick-up at ${shop.name}.'
+    '${bill.hasDue ? ' Balance amount: ${money(bill.balance)}.' : ''} Thank you!',
+  );
 }

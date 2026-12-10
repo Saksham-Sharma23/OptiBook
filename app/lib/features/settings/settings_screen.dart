@@ -2,16 +2,18 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../core/clarity.dart';
 import '../../core/flavor.dart';
 import '../../core/secure_window.dart';
-import '../../core/theme.dart';
 import '../../data/auth/auth_controller.dart';
 import '../../data/photos/photo_sync.dart';
 import '../../data/prefs.dart';
 import '../../data/providers.dart';
 import '../../data/test_data.dart';
+import '../account/about_screen.dart' show packageInfoProvider;
 import '../lock/app_lock.dart';
-import '../../widgets/common.dart';
+import '../../widgets/clarity_page.dart';
+import '../../widgets/common.dart' show confirm, runWithProgress, toast;
 import '../../widgets/nav_surface.dart';
 import 'export_data.dart';
 
@@ -39,7 +41,7 @@ class SettingsScreen extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final t = context.tokens;
+    final c = Clarity.of(context);
     final shop = ref.watch(settingsProvider).value;
     final counts = ref.watch(recordCountsProvider).value;
     String n(int? v) => counts == null ? '…' : (v == null ? 'Offline' : '$v');
@@ -47,44 +49,45 @@ class SettingsScreen extends ConsumerWidget {
     final mode = ref.watch(themeModeProvider);
     final stage = ref.watch(authControllerProvider);
     final lock = ref.watch(appLockProvider);
-    final account = stage is SignedIn ? (stage.user.email ?? stage.user.name ?? 'Signed in') : null;
+    final signedIn = stage is SignedIn;
+    final version = ref.watch(packageInfoProvider).value?.version;
+    const white = Colors.white;
 
-    Widget icon(IconData i) => Icon(i, color: t.textSecondary);
-
-    return PageScaffold(
+    return ClarityPage(
       title: 'Settings',
-      large: false,
-      slivers: [
-        SliverPadding(
-          padding: const EdgeInsets.symmetric(horizontal: Space.page),
-          sliver: SliverList.list(
-            children: [
-              const SectionLabel('Shop', top: 0),
-              Group(
-                children: [
-                  GroupRow(
-                    leading: Container(
-                      width: 44,
-                      height: 44,
-                      decoration: BoxDecoration(color: t.accentSoft, borderRadius: BorderRadius.circular(Radii.md)),
-                      child: Icon(Icons.storefront_outlined, color: t.accent),
-                    ),
-                    title: shop?.name ?? '',
-                    subtitle: [shop?.phone, shop?.address].where((s) => s != null && s.isNotEmpty).join('  ·  '),
-                    chevron: true,
-                    onTap: () => context.push('/settings/shop'),
-                  ),
-                  GroupRow(
-                    leading: icon(Icons.tag_rounded),
-                    title: 'Bill and Rx numbers',
-                    subtitle: '${shop?.billPrefix ?? 'INV'}-0001  ·  ${shop?.rxPrefix ?? 'RX'}-0001',
-                    chevron: true,
-                    onTap: () => context.push('/settings/shop'),
-                  ),
-                ],
+      children: [
+        const SizedBox(height: 12),
+        ClarityGroup(
+          indent: 70,
+          children: [
+            ClarityRow(
+              leading: const IconTile(
+                icon: Icon(Icons.storefront_outlined, color: white, size: 22),
+                color: Color(0xFF111114),
               ),
-              const SectionLabel('Appearance'),
-              Segmented<ThemeMode>(
+              title: shop?.name ?? '',
+              titleWeight: FontWeight.w600,
+              subtitle: 'Name, phone, address and what bills say',
+              chevron: true,
+              onTap: () => context.push('/settings/shop'),
+            ),
+            ClarityRow(
+              leading: const SizedBox(width: 40),
+              title: 'Bill and Rx numbers',
+              value: '${shop?.billPrefix ?? 'INV'}-0001 · ${shop?.rxPrefix ?? 'RX'}-0001',
+              chevron: true,
+              onTap: () => context.push('/settings/shop'),
+            ),
+          ],
+        ),
+        const ClaritySectionLabel('Appearance', top: 22),
+        Container(
+          padding: const EdgeInsets.fromLTRB(14, 14, 14, 14),
+          decoration: BoxDecoration(color: c.surface, borderRadius: BorderRadius.circular(CRadius.card)),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              ClaritySegmented<ThemeMode>(
                 values: const [ThemeMode.system, ThemeMode.light, ThemeMode.dark],
                 selected: mode,
                 label: (m) => switch (m) {
@@ -95,126 +98,117 @@ class SettingsScreen extends ConsumerWidget {
                 onChanged: (m) => ref.read(themeModeProvider.notifier).set(m),
               ),
               Padding(
-                padding: const EdgeInsets.fromLTRB(Space.xs, Space.lg, 0, Space.sm),
-                child: Text('Bottom bar', style: context.text.titleSmall),
+                padding: const EdgeInsets.fromLTRB(2, 14, 0, 8),
+                child: Text('Bottom bar', style: inter(14, c.secondary, weight: FontWeight.w500)),
               ),
-              Segmented<NavBarStyle>(
+              ClaritySegmented<NavBarStyle>(
                 values: NavBarStyle.values,
                 selected: ref.watch(navBarStyleProvider),
                 label: (s) => s.label,
                 onChanged: (s) => ref.read(navBarStyleProvider.notifier).set(s),
               ),
-              if (account != null) ...[
-                const SectionLabel('Photo backup'),
-                Group(children: [_DriveRow()]),
-              ],
-              const SectionLabel('Tools'),
-              Group(
-                children: [
-                  GroupRow(
-                    leading: icon(Icons.calculate_outlined),
-                    title: 'Power calculator',
-                    subtitle: 'Transposition and reading power',
-                    chevron: true,
-                    onTap: () => context.push('/calculator'),
-                  ),
-                  GroupRow(
-                    leading: icon(Icons.lock_outline_rounded),
-                    title: 'App lock',
-                    subtitle: 'Fingerprint or phone PIN after 1 minute away',
-                    trailing: Switch(
-                      value: lock.enabled,
-                      onChanged: (on) async {
-                        final ok = await ref.read(appLockProvider.notifier).setEnabled(on);
-                        if (!ok && on && context.mounted) {
-                          toast(context, 'Set up a screen lock or fingerprint on this phone first.');
-                        }
-                      },
-                    ),
-                  ),
-                ],
-              ),
-              const SectionLabel('Privacy'),
-              Group(
-                children: [
-                  GroupRow(
-                    leading: icon(Icons.visibility_off_outlined),
-                    title: 'Hide in recent apps',
-                    subtitle: 'Also blocks screenshots',
-                    trailing: Switch(
-                      value: ref.watch(hideInRecentsProvider),
-                      onChanged: (on) => ref.read(hideInRecentsProvider.notifier).set(on),
-                    ),
-                  ),
-                ],
-              ),
-              const SectionLabel('Data'),
-              Panel(
-                padding: const EdgeInsets.symmetric(horizontal: Space.lg, vertical: Space.sm),
-                child: Column(
-                  children: [
-                    KeyValue('Customers', n(counts?.customers), padding: 7),
-                    KeyValue('Prescriptions', n(counts?.prescriptions), padding: 7),
-                    KeyValue('Bills', n(counts?.bills), padding: 7),
-                  ],
-                ),
-              ),
-              const SizedBox(height: Space.md),
-              Group(
-                children: [
-                  GroupRow(
-                    leading: icon(Icons.file_download_outlined),
-                    title: 'Export data',
-                    subtitle: 'Excel file of all customers, prescriptions and bills',
-                    chevron: true,
-                    onTap: () => exportData(context, ref),
-                  ),
-                  GroupRow(
-                    leading: icon(Icons.delete_outline_rounded),
-                    title: 'Trash',
-                    subtitle: 'Deleted records, kept for 30 days',
-                    chevron: true,
-                    onTap: () => context.push('/settings/trash'),
-                  ),
-                ],
-              ),
-              if (!demo && Flavor.current == Flavor.dev) ...[
-                const SectionLabel('Testing (dev app only)'),
-                Group(
-                  children: [
-                    GroupRow(
-                      leading: icon(Icons.science_outlined),
-                      title: 'Fill with test data',
-                      subtitle: 'About 30 customers, 45 prescriptions and 35 bills in every state',
-                      subtitleLines: 2,
-                      onTap: () => _fillTestData(context, ref),
-                    ),
-                    GroupRow(
-                      leading: icon(Icons.cleaning_services_outlined),
-                      title: 'Remove test data',
-                      subtitle: 'Moves the test customers and their records to Trash',
-                      subtitleLines: 2,
-                      onTap: () => _removeTestData(context, ref),
-                    ),
-                  ],
-                ),
-              ],
-              const SizedBox(height: Space.md),
-              demo
-                  ? const Note(
-                      icon: Icons.info_outline_rounded,
-                      tone: 'warning',
-                      text:
-                          'Demo mode. Sample data kept on this phone only; it resets when the app restarts. '
-                          'Sign in to save your shop’s data to the cloud.',
-                    )
-                  : const Note(
-                      icon: Icons.cloud_done_outlined,
-                      text: 'Saved to the cloud and available offline. Changes sync automatically when online.',
-                    ),
             ],
           ),
         ),
+        if (signedIn) ...[
+          const ClaritySectionLabel('Photo backup', top: 22),
+          const ClarityGroup(children: [_DriveRow()]),
+        ],
+        const ClaritySectionLabel('Privacy', top: 22),
+        ClarityGroup(
+          children: [
+            ClaritySwitchRow(
+              title: 'App lock',
+              subtitle: 'Fingerprint or phone PIN after 1 minute away',
+              value: lock.enabled,
+              onChanged: (on) async {
+                final ok = await ref.read(appLockProvider.notifier).setEnabled(on);
+                if (!ok && on && context.mounted) {
+                  toast(context, 'Set up a screen lock or fingerprint on this phone first.');
+                }
+              },
+            ),
+            ClaritySwitchRow(
+              title: 'Hide in recent apps',
+              subtitle: 'Also blocks screenshots',
+              value: ref.watch(hideInRecentsProvider),
+              onChanged: (on) => ref.read(hideInRecentsProvider.notifier).set(on),
+            ),
+          ],
+        ),
+        const ClaritySectionLabel('Tools', top: 22),
+        ClarityGroup(
+          children: [
+            ClarityRow(
+              title: 'Power calculator',
+              subtitle: 'Transposition and reading power',
+              chevron: true,
+              onTap: () => context.push('/calculator'),
+            ),
+          ],
+        ),
+        const ClaritySectionLabel('Your data', top: 22),
+        ClarityGroup(
+          children: [
+            ClarityRow(title: 'Customers', value: n(counts?.customers)),
+            ClarityRow(title: 'Prescriptions', value: n(counts?.prescriptions)),
+            ClarityRow(title: 'Bills', value: n(counts?.bills)),
+          ],
+        ),
+        const SizedBox(height: 12),
+        ClarityGroup(
+          children: [
+            ClarityRow(
+              title: 'Export to Excel',
+              subtitle: 'Every customer, prescription and bill',
+              chevron: true,
+              onTap: () => exportData(context, ref),
+            ),
+            ClarityRow(
+              title: 'Trash',
+              subtitle: 'Deleted records, kept for 30 days',
+              chevron: true,
+              onTap: () => context.push('/settings/trash'),
+            ),
+            if (signedIn)
+              ClarityRow(
+                title: 'Delete shop',
+                titleColor: c.due,
+                titleWeight: FontWeight.w500,
+                onTap: () => context.push('/settings/delete-shop'),
+              ),
+          ],
+        ),
+        if (!demo && Flavor.current == Flavor.dev) ...[
+          const ClaritySectionLabel('Testing (dev app only)', top: 22),
+          ClarityGroup(
+            children: [
+              ClarityRow(
+                title: 'Fill with test data',
+                subtitle: 'About 30 customers, 45 prescriptions and 35 bills in every state',
+                onTap: () => _fillTestData(context, ref),
+              ),
+              ClarityRow(
+                title: 'Remove test data',
+                subtitle: 'Moves the test customers and their records to Trash',
+                onTap: () => _removeTestData(context, ref),
+              ),
+            ],
+          ),
+        ],
+        const SizedBox(height: 14),
+        if (demo)
+          const ClarityNotice(
+            text:
+                'Demo mode. Sample data kept on this phone only; it resets when the app restarts. '
+                'Sign in to save your shop’s data to the cloud.',
+          )
+        else
+          ClarityFootnote(
+            '${version == null ? '' : 'OptiBook $version · '}Saved to the cloud and available offline. '
+            'Changes sync automatically when online.',
+            center: true,
+          ),
       ],
     );
   }
@@ -222,18 +216,21 @@ class SettingsScreen extends ConsumerWidget {
 
 /// Google Drive connection and upload status.
 class _DriveRow extends ConsumerWidget {
+  const _DriveRow();
+
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final t = context.tokens;
+    final c = Clarity.of(context);
     final sync = ref.watch(photoSyncProvider);
     final waiting = sync.pending == 0
         ? 'All photos backed up'
         : '${sync.pending} photo${sync.pending == 1 ? '' : 's'} waiting';
     final connected = sync.connected == true;
-    return GroupRow(
-      leading: Icon(
-        connected ? Icons.cloud_done_outlined : Icons.cloud_outlined,
-        color: connected ? t.success : t.textSecondary,
+    return ClarityRow(
+      leading: IconTile(
+        icon: Icon(connected ? Icons.cloud_done_outlined : Icons.cloud_outlined, color: Colors.white, size: 21),
+        color: connected ? c.paid : const Color(0xFF6B6B73),
+        size: 36,
       ),
       title: 'Google Drive',
       subtitle: sync.busy
@@ -241,7 +238,7 @@ class _DriveRow extends ConsumerWidget {
           : connected
           ? '$waiting · OptiBook/Prescriptions'
           : 'Connect to back up prescription photos${sync.pending > 0 ? ' · $waiting' : ''}',
-      trailing: connected ? null : Text('Connect', style: context.text.labelMedium?.copyWith(color: t.accent)),
+      trailing: connected ? null : Text('Connect', style: inter(15, c.accentText, weight: FontWeight.w600)),
       onTap: connected
           ? () => ref.read(photoSyncProvider.notifier).run()
           : () async {

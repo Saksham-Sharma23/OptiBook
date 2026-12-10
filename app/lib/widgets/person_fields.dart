@@ -1,9 +1,9 @@
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../core/clarity.dart';
 import '../core/theme.dart';
 import '../data/models/customer.dart';
-import 'common.dart';
 
 // Fields for a customer's personal details, shared by the customer form and
 // the customer part of the new-bill and new-prescription forms.
@@ -45,7 +45,10 @@ class _DateMask extends TextInputFormatter {
       b.write(digits[i]);
     }
     final text = b.toString();
-    return TextEditingValue(text: text, selection: TextSelection.collapsed(offset: text.length));
+    return TextEditingValue(
+      text: text,
+      selection: TextSelection.collapsed(offset: text.length),
+    );
   }
 }
 
@@ -57,7 +60,7 @@ class DobAgeFields extends StatefulWidget {
   final TextEditingController dob;
   final TextEditingController age;
 
-  /// Leading icons, to match forms whose fields have them.
+  /// The short "DOB" label, for narrow forms (the order and prescription forms).
   final bool icons;
 
   @override
@@ -115,7 +118,6 @@ class _DobAgeFieldsState extends State<DobAgeFields> {
 
   @override
   Widget build(BuildContext context) {
-    final t = context.tokens;
     final digits = [FilteringTextInputFormatter.digitsOnly];
     final fromDob = _dob != null;
     return Row(
@@ -129,30 +131,34 @@ class _DobAgeFieldsState extends State<DobAgeFields> {
             inputFormatters: [_DateMask()],
             autovalidateMode: AutovalidateMode.onUnfocus,
             validator: (v) => dobProblem(v ?? ''),
-            style: const TextStyle(fontFeatures: tabular),
+            style: const TextStyle(fontFamily: 'Inter', fontSize: 17, fontFeatures: tabular),
             decoration: InputDecoration(
               // The compact form (with icons) is too narrow for the full words.
               labelText: widget.icons ? 'DOB' : 'Date of birth',
               hintText: 'DD/MM/YYYY',
-              prefixIcon: widget.icons ? const Icon(Icons.cake_outlined) : null,
               suffixIcon: IconButton(
                 tooltip: 'Pick the date',
                 onPressed: _pick,
-                icon: Icon(Icons.calendar_month_outlined, color: t.accent),
+                icon: Icon(Icons.calendar_month_outlined, color: Clarity.of(context).accentText),
               ),
             ),
           ),
         ),
-        const SizedBox(width: Space.md),
+        const SizedBox(width: 10),
         SizedBox(
-          width: 96,
+          width: 104,
           child: TextFormField(
             controller: widget.age,
             readOnly: fromDob,
             keyboardType: TextInputType.number,
             textInputAction: TextInputAction.next,
             inputFormatters: [...digits, LengthLimitingTextInputFormatter(3)],
-            style: TextStyle(fontFeatures: tabular, color: fromDob ? t.textSecondary : null),
+            style: TextStyle(
+              fontFamily: 'Inter',
+              fontSize: 17,
+              fontFeatures: tabular,
+              color: fromDob ? Clarity.of(context).secondary : null,
+            ),
             validator: (v) => (int.tryParse(v ?? '') ?? 0) > 120 ? 'Check the age' : null,
             decoration: const InputDecoration(labelText: 'Age', suffixText: 'yrs'),
           ),
@@ -172,8 +178,11 @@ class SexField extends StatelessWidget {
   Widget build(BuildContext context) => Column(
     crossAxisAlignment: CrossAxisAlignment.stretch,
     children: [
-      const FieldLabel('Sex'),
-      Segmented<String>(
+      Padding(
+        padding: const EdgeInsets.only(left: 4, bottom: 8),
+        child: Text('Sex', style: inter(14, Clarity.of(context).secondary, weight: FontWeight.w600)),
+      ),
+      ClaritySegmented<String>(
         values: kGenderLabels.keys.toList(),
         selected: value,
         label: (v) => kGenderLabels[v]!,

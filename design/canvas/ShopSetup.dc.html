@@ -1,0 +1,66 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Set up your shop</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&amp;display=swap" rel="stylesheet">
+<style>
+body{margin:0;font-family:Inter,system-ui,sans-serif;-webkit-font-smoothing:antialiased;color:#111114}
+*{box-sizing:border-box}
+.n{font-variant-numeric:tabular-nums}
+a{color:#1E4FD8;text-decoration:none}a:hover{color:#163DAA}
+button{font:inherit;cursor:pointer}
+input,textarea{font:inherit;color:#111114;border:0;outline:0;background:transparent;width:100%;padding:0}
+</style>
+</helmet>
+<div style="width:390px;height:844px;background:#F5F5F2;display:flex;flex-direction:column;padding:16px 20px 28px">
+  <div style="height:44px;display:flex;align-items:center;justify-content:flex-end">
+    <a href="Welcome.dc.html" style="font-size:16px;font-weight:500;height:44px;display:flex;align-items:center">Sign out</a>
+  </div>
+  <div style="font-size:14px;font-weight:600;color:#1E4FD8;margin-top:4px">Step 1 of 1</div>
+  <h1 style="margin:6px 0 0;font-size:32px;font-weight:700;letter-spacing:-1px">Your shop</h1>
+  <p style="margin:8px 0 0;font-size:16px;line-height:1.45;color:#5E5E66">This appears at the top of every bill. You can change it later.</p>
+
+  <div style="margin-top:24px;background:#FFFFFF;border-radius:16px;overflow:hidden">
+    <label style="display:block;padding:12px 18px;box-shadow:inset 0 0 0 2px #1E4FD8;border-radius:16px 16px 0 0">
+      <span style="display:block;font-size:13px;font-weight:600;color:#1E4FD8">Shop name</span>
+      <input value="Drishti Opticals" style="font-size:17px;margin-top:3px">
+    </label>
+    <div style="height:1px;background:#ECECE8;margin-left:18px"></div>
+    <label style="display:block;padding:12px 18px">
+      <span style="display:block;font-size:13px;font-weight:600;color:#5E5E66">Phone</span>
+      <input class="n" placeholder="98765 00000" style="font-size:17px;margin-top:3px">
+    </label>
+    <div style="height:1px;background:#ECECE8;margin-left:18px"></div>
+    <label style="display:block;padding:12px 18px">
+      <span style="display:block;font-size:13px;font-weight:600;color:#5E5E66">Address</span>
+      <input placeholder="Shop no., market, city" style="font-size:17px;margin-top:3px">
+    </label>
+  </div>
+
+  <div style="font-size:13px;font-weight:600;letter-spacing:0.6px;text-transform:uppercase;color:#5E5E66;margin:28px 0 10px 4px">On your bills</div>
+  <div style="background:#FFFFFF;border-radius:16px;padding:18px;display:flex;gap:14px;align-items:center">
+    <div style="width:44px;height:44px;border-radius:12px;background:#111114;display:flex;align-items:center;justify-content:center"><svg width="26" height="26" viewBox="0 0 32 32" fill="none" stroke="#FFFFFF" stroke-width="2.2" aria-hidden="true"><circle cx="10" cy="17" r="6"/><circle cx="22" cy="17" r="6"/></svg></div>
+    <div style="flex:1"><div style="font-size:17px;font-weight:600">Drishti Opticals</div><div style="font-size:14px;color:#5E5E66;margin-top:2px">Bill INV-0001 · Rx RX-0001</div></div>
+  </div>
+
+  <div style="flex:1"></div>
+  <div style="display:flex;gap:10px;align-items:flex-start;padding:0 4px 16px">
+    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#5E5E66" stroke-width="2" stroke-linejoin="round" style="flex:none;margin-top:1px" aria-hidden="true"><path d="M12 3l8 3v6c0 4.5-3.4 8-8 9-4.6-1-8-4.5-8-9V6z"/></svg>
+    <div style="font-size:14px;line-height:1.45;color:#5E5E66">You'll be the owner, signed in as owner@drishti.in. Only people you add can see this shop.</div>
+  </div>
+  <a href="Today.dc.html" style="height:56px;border-radius:16px;background:#1E4FD8;color:#FFFFFF;font-size:17px;font-weight:600;display:flex;align-items:center;justify-content:center">Create shop</a>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":390,"height":844}}'>
+class Component extends DCLogic {
+  renderVals() { return {}; }
+}
+</script>
+</body>
+</html>

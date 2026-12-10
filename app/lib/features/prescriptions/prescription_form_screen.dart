@@ -6,16 +6,17 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../core/clarity.dart';
 import '../../core/format.dart';
 import '../../core/motion.dart';
 import '../../core/optics.dart';
-import '../../core/theme.dart';
 import '../../data/models/customer.dart';
 import '../../data/models/prescription.dart';
 import '../../data/photos/photo_sync.dart';
 import '../../data/providers.dart';
 import '../../data/scan/rx_parser.dart';
 import '../../data/scan/text_scanner.dart';
+import '../../widgets/clarity_page.dart';
 import '../../widgets/common.dart';
 import '../../widgets/customer_entry.dart';
 import '../../widgets/photos.dart';
@@ -110,9 +111,11 @@ class _PrescriptionFormScreenState extends ConsumerState<PrescriptionFormScreen>
         if (!mounted) return;
         if (c != null) _entry.link(c);
       }
-      unawaited(rxRepo.previewNextNumber().then((n) {
-        if (mounted && n != null) setState(() => _nextNo = n);
-      }));
+      unawaited(
+        rxRepo.previewNextNumber().then((n) {
+          if (mounted && n != null) setState(() => _nextNo = n);
+        }),
+      );
     }
     if (!mounted) return;
     if (_started) {
@@ -133,24 +136,30 @@ class _PrescriptionFormScreenState extends ConsumerState<PrescriptionFormScreen>
     final c = _entry.current;
     return (_existing ??
             Prescription(
-                id: '', rxNo: '', customerId: c.id, customerName: c.name, customerMobile: c.mobile, date: _date))
+              id: '',
+              rxNo: '',
+              customerId: c.id,
+              customerName: c.name,
+              customerMobile: c.mobile,
+              date: _date,
+            ))
         .copyWith(
-      customerId: c.id,
-      customerName: c.name,
-      customerMobile: c.mobile,
-      date: _date,
-      type: _type,
-      source: _source,
-      right: _right.copyWith(va: _vaR.text.trim()),
-      left: _left.copyWith(va: _vaL.text.trim()),
-      ipdDistance: () => double.tryParse(_ipdD.text.trim()),
-      ipdNear: () => double.tryParse(_ipdN.text.trim()),
-      checkedBy: _checkedBy.text.trim(),
-      doctorName: _source == RxSource.doctor ? _doctor.text.trim() : '',
-      remarks: _remarks.text.trim(),
-      notes: _notes.text.trim(),
-      photoPaths: _photos,
-    );
+          customerId: c.id,
+          customerName: c.name,
+          customerMobile: c.mobile,
+          date: _date,
+          type: _type,
+          source: _source,
+          right: _right.copyWith(va: _vaR.text.trim()),
+          left: _left.copyWith(va: _vaL.text.trim()),
+          ipdDistance: () => double.tryParse(_ipdD.text.trim()),
+          ipdNear: () => double.tryParse(_ipdN.text.trim()),
+          checkedBy: _checkedBy.text.trim(),
+          doctorName: _source == RxSource.doctor ? _doctor.text.trim() : '',
+          remarks: _remarks.text.trim(),
+          notes: _notes.text.trim(),
+          photoPaths: _photos,
+        );
   }
 
   @override
@@ -205,7 +214,12 @@ class _PrescriptionFormScreenState extends ConsumerState<PrescriptionFormScreen>
   }
 
   Future<void> _pickDate() async {
-    final d = await showDatePicker(context: context, firstDate: DateTime(2015), lastDate: DateTime.now(), initialDate: _date);
+    final d = await showDatePicker(
+      context: context,
+      firstDate: DateTime(2015),
+      lastDate: DateTime.now(),
+      initialDate: _date,
+    );
     if (d != null) setState(() => _date = DateTime(d.year, d.month, d.day, _date.hour, _date.minute));
   }
 
@@ -221,7 +235,11 @@ class _PrescriptionFormScreenState extends ConsumerState<PrescriptionFormScreen>
       return;
     }
     final warnings = Optics.rxWarnings(
-        right: draft.right, left: draft.left, ipdDistance: draft.ipdDistance, ipdNear: draft.ipdNear);
+      right: draft.right,
+      left: draft.left,
+      ipdDistance: draft.ipdDistance,
+      ipdNear: draft.ipdNear,
+    );
     if (warnings.isNotEmpty && !await confirmRxWarnings(context, warnings)) return;
     if (!mounted) return;
     final customers = ref.read(customerRepositoryProvider);
@@ -236,7 +254,10 @@ class _PrescriptionFormScreenState extends ConsumerState<PrescriptionFormScreen>
       if (!mounted) return;
       Motion.confirm();
       // A new prescription's permanent number arrives a moment later (shown on its page).
-      toast(context, _existing != null ? 'Changes saved' : (saved.hasTemporaryNumber ? 'Prescription saved' : '${saved.rxNo} saved'));
+      toast(
+        context,
+        _existing != null ? 'Changes saved' : (saved.hasTemporaryNumber ? 'Prescription saved' : '${saved.rxNo} saved'),
+      );
       if (_existing == null) {
         context.pushReplacement('/prescriptions/${saved.id}');
       } else {
@@ -251,174 +272,212 @@ class _PrescriptionFormScreenState extends ConsumerState<PrescriptionFormScreen>
 
   @override
   Widget build(BuildContext context) {
-    final t = context.tokens;
+    final c = Clarity.of(context);
     final decimal = [FilteringTextInputFormatter.allow(RegExp(r'^\d{0,2}(\.\d?)?'))];
+    const gap = SizedBox(height: 10);
+    final warn = inter(12.5, c.waiting, weight: FontWeight.w500, height: 1.35);
 
-    final page = PageScaffold(
-      title: _existing == null ? 'New prescription' : 'Edit ${_existing!.rxNo}',
-      subtitle: _loading ? null : (_existing == null ? formHeader(_nextNo, _date) : formatDate(_date)),
-      large: false,
-      bottomBar: _loading
-          ? null
-          : BottomActionBar(
-              child: FilledButton(
-                onPressed: _saving ? null : _save,
-                child: _saving
-                    ? const SizedBox(width: 20, height: 20, child: CircularProgressIndicator(strokeWidth: 2))
-                    : const Text('Save prescription'),
-              ),
+    final page = ClarityInputs(
+      child: ClarityPage(
+        bottom: _loading
+            ? null
+            : ClarityButton(label: 'Save prescription', busy: _saving, onPressed: _saving ? null : _save),
+        children: [
+          Text(
+            _existing == null ? 'New prescription' : 'Edit ${_existing!.rxNo}',
+            style: inter(32, c.ink, weight: FontWeight.w700, spacing: -1, height: 1.15),
+          ),
+          if (!_loading) ...[
+            const SizedBox(height: 4),
+            Text(
+              _existing == null ? formHeader(_nextNo, _date) : formatDate(_date),
+              style: inter(15, c.secondary).copyWith(fontFeatures: clarityTabular),
             ),
-      slivers: [
-        if (_loading)
-          const SliverToBoxAdapter(child: Padding(padding: EdgeInsets.all(48), child: Center(child: CircularProgressIndicator(strokeWidth: 2))))
-        else
-          SliverPadding(
-            padding: const EdgeInsets.symmetric(horizontal: Space.page),
-            sliver: SliverList.list(
-              children: [
-                SectionLabel('Customer', top: 0),
-                CustomerEntry(
-                  controller: _entry,
-                  footer: [
-                    GroupRow(
-                      leading: Icon(Icons.event_outlined, color: t.textSecondary),
-                      title: formatDate(_date),
-                      subtitle: 'Test date',
-                      chevron: true,
-                      onTap: _pickDate,
-                    ),
-                  ],
-                ),
-                const SectionLabel('Type'),
-                Segmented<RxType>(values: RxType.values, selected: _type, label: (v) => v.label, onChanged: (v) => setState(() => _type = v)),
-                const SizedBox(height: Space.sm),
-                Segmented<RxSource>(
-                  values: RxSource.values,
-                  selected: _source,
-                  label: (v) => v == RxSource.inShop ? 'Tested here' : 'Doctor’s Rx',
-                  onChanged: (v) => setState(() => _source = v),
-                ),
-                AnimatedSize(
-                  duration: Motion.medium,
-                  curve: Motion.enter,
-                  child: _source == RxSource.doctor
-                      ? Padding(
-                          padding: const EdgeInsets.only(top: Space.md),
-                          child: TextField(
-                            controller: _doctor,
-                            textCapitalization: TextCapitalization.words,
-                            inputFormatters: [LengthLimitingTextInputFormatter(100)],
-                            decoration: const InputDecoration(labelText: 'Doctor’s name'),
-                          ),
-                        )
-                      : const SizedBox(width: double.infinity),
-                ),
-                const SectionLabel('Power'),
-                if (ref.read(textScannerProvider).available) ...[
-                  OutlinedButton.icon(
-                    style: OutlinedButton.styleFrom(minimumSize: const Size.fromHeight(48)),
-                    onPressed: _scanSlip,
-                    icon: const Icon(Icons.document_scanner_outlined, size: 20),
-                    label: const Text('Scan prescription'),
-                  ),
-                  const SizedBox(height: Space.md),
-                ],
-                if (_scan != null && _scanned.isNotEmpty) ...[
-                  ScanNote(scan: _scan!),
-                  const SizedBox(height: Space.md),
-                ],
-                Panel(
-                  padding: const EdgeInsets.fromLTRB(Space.md, Space.lg, Space.md, Space.xs),
-                  child: PowerGridEditor(
-                    right: _right,
-                    left: _left,
-                    highlighted: _scanned,
-                    onRightChanged: (p) => setState(() {
-                      _scanned = uncheckEdited(_scanned, 'right', _right, p);
-                      _right = p;
-                    }),
-                    onLeftChanged: (p) => setState(() {
-                      _scanned = uncheckEdited(_scanned, 'left', _left, p);
-                      _left = p;
-                    }),
-                  ),
-                ),
-                const SizedBox(height: Space.md),
-                Row(
-                  children: [
-                    Expanded(child: TextField(controller: _vaR, inputFormatters: [LengthLimitingTextInputFormatter(20)], decoration: const InputDecoration(labelText: 'Vision, right', hintText: '6/6'))),
-                    const SizedBox(width: Space.md),
-                    Expanded(child: TextField(controller: _vaL, inputFormatters: [LengthLimitingTextInputFormatter(20)], decoration: const InputDecoration(labelText: 'Vision, left', hintText: '6/6'))),
-                  ],
-                ),
-                const SizedBox(height: Space.md),
-                Row(
-                  children: [
-                    Expanded(
-                      child: TextField(
-                        controller: _ipdD,
-                        keyboardType: const TextInputType.numberWithOptions(decimal: true),
-                        inputFormatters: decimal,
-                        style: const TextStyle(fontFeatures: tabular),
-                        onChanged: (_) => setState(() {}),
-                        decoration: InputDecoration(
-                          labelText: 'IPD distance',
-                          suffixText: 'mm',
-                          helperText: Optics.ipdWarning(double.tryParse(_ipdD.text.trim())),
-                          helperMaxLines: 2,
-                          helperStyle: TextStyle(color: t.warning),
-                        ),
-                      ),
-                    ),
-                    const SizedBox(width: Space.md),
-                    Expanded(
-                      child: TextField(
-                        controller: _ipdN,
-                        keyboardType: const TextInputType.numberWithOptions(decimal: true),
-                        inputFormatters: decimal,
-                        style: const TextStyle(fontFeatures: tabular),
-                        onChanged: (_) => setState(() {}),
-                        decoration: InputDecoration(
-                          labelText: 'IPD near',
-                          suffixText: 'mm',
-                          helperText: Optics.ipdWarning(double.tryParse(_ipdN.text.trim()),
-                              near: true, distance: double.tryParse(_ipdD.text.trim())),
-                          helperMaxLines: 2,
-                          helperStyle: TextStyle(color: t.warning),
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: Space.md),
-                TextField(
-                  controller: _checkedBy,
-                  textCapitalization: TextCapitalization.words,
-                  inputFormatters: [LengthLimitingTextInputFormatter(100)],
-                  decoration: const InputDecoration(labelText: 'Checked by'),
-                ),
-                const SectionLabel('Prescription photo'),
-                PhotoStrip(paths: _photos, onChanged: (p) => setState(() => _photos = p)),
-                const SectionLabel('Notes'),
-                TextField(
-                  controller: _remarks,
-                  maxLines: 2,
-                  maxLength: 500,
-                  textCapitalization: TextCapitalization.sentences,
-                  decoration: const InputDecoration(labelText: 'Remarks', helperText: 'Shown on the prescription, e.g. blue-cut, constant use'),
-                ),
-                const SizedBox(height: Space.md),
-                TextField(
-                  controller: _notes,
-                  maxLines: 2,
-                  maxLength: 500,
-                  textCapitalization: TextCapitalization.sentences,
-                  decoration: const InputDecoration(labelText: 'Private notes', helperText: 'Never printed or shared'),
+          ],
+          if (_loading)
+            const Padding(
+              padding: EdgeInsets.all(48),
+              child: Center(child: CircularProgressIndicator(strokeWidth: 2)),
+            )
+          else ...[
+            CustomerEntry(
+              controller: _entry,
+              label: 'Customer',
+              labelTop: 22,
+              footer: [
+                ClarityRow(
+                  leading: Icon(Icons.event_outlined, color: c.secondary),
+                  title: formatDate(_date),
+                  subtitle: 'Test date',
+                  chevron: true,
+                  onTap: _pickDate,
                 ),
               ],
             ),
-          ),
-      ],
+            const ClaritySectionLabel('Type'),
+            ClaritySegmented<RxType>(
+              values: RxType.values,
+              selected: _type,
+              label: (v) => v.label,
+              onChanged: (v) => setState(() => _type = v),
+            ),
+            const SizedBox(height: 8),
+            ClaritySegmented<RxSource>(
+              values: RxSource.values,
+              selected: _source,
+              label: (v) => v == RxSource.inShop ? 'Tested here' : 'Doctor’s Rx',
+              onChanged: (v) => setState(() => _source = v),
+            ),
+            AnimatedSize(
+              duration: Motion.medium,
+              curve: Motion.enter,
+              child: _source == RxSource.doctor
+                  ? Padding(
+                      padding: const EdgeInsets.only(top: 10),
+                      child: TextField(
+                        controller: _doctor,
+                        textCapitalization: TextCapitalization.words,
+                        inputFormatters: [LengthLimitingTextInputFormatter(100)],
+                        style: inter(17, c.ink),
+                        decoration: const InputDecoration(labelText: 'Doctor’s name'),
+                      ),
+                    )
+                  : const SizedBox(width: double.infinity),
+            ),
+            const ClaritySectionLabel('Power'),
+            if (ref.read(textScannerProvider).available) ...[
+              FilledButton.icon(
+                onPressed: _scanSlip,
+                style: FilledButton.styleFrom(
+                  backgroundColor: c.ink,
+                  foregroundColor: c.onInk,
+                  elevation: 0,
+                  minimumSize: const Size.fromHeight(52),
+                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(CRadius.button)),
+                  textStyle: inter(16, c.onInk, weight: FontWeight.w600),
+                ),
+                icon: const Icon(Icons.document_scanner_outlined, size: 20),
+                label: const Text('Scan prescription'),
+              ),
+              gap,
+            ],
+            if (_scan != null && _scanned.isNotEmpty) ...[ScanNote(scan: _scan!), gap],
+            Container(
+              padding: const EdgeInsets.fromLTRB(12, 16, 12, 6),
+              decoration: BoxDecoration(color: c.surface, borderRadius: BorderRadius.circular(20)),
+              child: PowerGridEditor(
+                right: _right,
+                left: _left,
+                highlighted: _scanned,
+                onRightChanged: (p) => setState(() {
+                  _scanned = uncheckEdited(_scanned, 'right', _right, p);
+                  _right = p;
+                }),
+                onLeftChanged: (p) => setState(() {
+                  _scanned = uncheckEdited(_scanned, 'left', _left, p);
+                  _left = p;
+                }),
+              ),
+            ),
+            gap,
+            Row(
+              children: [
+                Expanded(
+                  child: TextField(
+                    controller: _vaR,
+                    inputFormatters: [LengthLimitingTextInputFormatter(20)],
+                    style: inter(17, c.ink),
+                    decoration: const InputDecoration(labelText: 'Vision, right', hintText: '6/6'),
+                  ),
+                ),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: TextField(
+                    controller: _vaL,
+                    inputFormatters: [LengthLimitingTextInputFormatter(20)],
+                    style: inter(17, c.ink),
+                    decoration: const InputDecoration(labelText: 'Vision, left', hintText: '6/6'),
+                  ),
+                ),
+              ],
+            ),
+            gap,
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Expanded(
+                  child: TextField(
+                    controller: _ipdD,
+                    keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                    inputFormatters: decimal,
+                    style: inter(17, c.ink).copyWith(fontFeatures: clarityTabular),
+                    onChanged: (_) => setState(() {}),
+                    decoration: InputDecoration(
+                      labelText: 'IPD distance',
+                      suffixText: 'mm',
+                      helperText: Optics.ipdWarning(double.tryParse(_ipdD.text.trim())),
+                      helperMaxLines: 2,
+                      helperStyle: warn,
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: TextField(
+                    controller: _ipdN,
+                    keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                    inputFormatters: decimal,
+                    style: inter(17, c.ink).copyWith(fontFeatures: clarityTabular),
+                    onChanged: (_) => setState(() {}),
+                    decoration: InputDecoration(
+                      labelText: 'IPD near',
+                      suffixText: 'mm',
+                      helperText: Optics.ipdWarning(
+                        double.tryParse(_ipdN.text.trim()),
+                        near: true,
+                        distance: double.tryParse(_ipdD.text.trim()),
+                      ),
+                      helperMaxLines: 2,
+                      helperStyle: warn,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+            gap,
+            TextField(
+              controller: _checkedBy,
+              textCapitalization: TextCapitalization.words,
+              inputFormatters: [LengthLimitingTextInputFormatter(100)],
+              style: inter(17, c.ink),
+              decoration: const InputDecoration(labelText: 'Checked by'),
+            ),
+            const ClaritySectionLabel('Prescription photo'),
+            PhotoStrip(paths: _photos, onChanged: (p) => setState(() => _photos = p)),
+            const ClaritySectionLabel('Notes'),
+            TextField(
+              controller: _remarks,
+              maxLines: 2,
+              maxLength: 500,
+              textCapitalization: TextCapitalization.sentences,
+              style: inter(17, c.ink),
+              decoration: const InputDecoration(
+                labelText: 'Remarks',
+                helperText: 'Shown on the prescription, e.g. blue-cut, constant use',
+              ),
+            ),
+            gap,
+            TextField(
+              controller: _notes,
+              maxLines: 2,
+              maxLength: 500,
+              textCapitalization: TextCapitalization.sentences,
+              style: inter(17, c.ink),
+              decoration: const InputDecoration(labelText: 'Private notes', helperText: 'Never printed or shared'),
+            ),
+          ],
+        ],
+      ),
     );
     return UnsavedChangesGuard(hasChanges: _hasChanges, child: page);
   }

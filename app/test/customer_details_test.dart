@@ -100,6 +100,9 @@ void main() {
     router.push('/bills/new');
     await tester.pumpAndSettle();
 
+    // The optional details are folded away until opened.
+    await tester.tap(find.text('Age, sex and address'));
+    await tester.pumpAndSettle();
     await tester.enterText(find.widgetWithText(TextFormField, 'DOB'), '14031992');
     await tester.pump();
     expect(find.text('14/03/1992'), findsOneWidget, reason: 'slashes added while typing');

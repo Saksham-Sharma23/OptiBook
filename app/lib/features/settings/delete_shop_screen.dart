@@ -1,11 +1,11 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
-import '../../core/theme.dart';
+import '../../core/clarity.dart';
 import '../../data/auth/auth_controller.dart';
 import '../../data/auth/auth_service.dart';
 import '../../data/providers.dart';
-import '../../widgets/common.dart';
+import '../../widgets/clarity_page.dart';
 import 'export_data.dart';
 
 /// "Delete my shop": removes the shop's data and the owner's account for good.
@@ -56,7 +56,9 @@ class _DeleteShopScreenState extends ConsumerState<DeleteShopScreen> {
       _error = null;
     });
     try {
-      await ref.read(authControllerProvider.notifier).deleteShopAndAccount(
+      await ref
+          .read(authControllerProvider.notifier)
+          .deleteShopAndAccount(
             password: _password.text,
             onProgress: (s) {
               if (mounted) setState(() => _step = _steps[s]);
@@ -69,8 +71,11 @@ class _DeleteShopScreenState extends ConsumerState<DeleteShopScreen> {
       if (mounted) setState(() => _error = e.message);
     } catch (e) {
       if (mounted) {
-        setState(() => _error = 'Could not finish deleting. Check your internet connection and try again; '
-            'what is left can still be deleted.');
+        setState(
+          () => _error =
+              'Could not finish deleting. Check your internet connection and try again; '
+              'what is left can still be deleted.',
+        );
       }
     } finally {
       if (mounted) {
@@ -84,7 +89,7 @@ class _DeleteShopScreenState extends ConsumerState<DeleteShopScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final t = context.tokens;
+    final c = Clarity.of(context);
     final stage = ref.watch(authControllerProvider);
     final user = stage is SignedIn ? stage.user : null;
     final shopName = ref.watch(settingsProvider).value?.name ?? '';
@@ -95,94 +100,117 @@ class _DeleteShopScreenState extends ConsumerState<DeleteShopScreen> {
     // The dark theme's red is light, so it takes dark text.
     final onDanger = Theme.of(context).brightness == Brightness.dark ? const Color(0xFF1F0B09) : Colors.white;
 
-    Widget point(IconData icon, String text) => Padding(
-          padding: const EdgeInsets.symmetric(vertical: 6),
-          child: Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Icon(icon, size: 20, color: t.textSecondary),
-              const SizedBox(width: Space.md),
-              Expanded(child: Text(text, style: context.text.bodyLarge)),
-            ],
+    Widget point(String text) => Padding(
+      padding: const EdgeInsets.symmetric(vertical: 9),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Container(
+            width: 6,
+            height: 6,
+            margin: const EdgeInsets.only(top: 8),
+            decoration: BoxDecoration(color: c.due, shape: BoxShape.circle),
           ),
-        );
-
-    return PageScaffold(
-      title: 'Delete shop',
-      large: false,
-      bottomBar: BottomActionBar(
-        child: FilledButton(
-          style: FilledButton.styleFrom(backgroundColor: t.danger, foregroundColor: onDanger),
-          onPressed: _busy || !ready ? null : () => _delete(shopName),
-          child: _busy
-              ? Row(mainAxisSize: MainAxisSize.min, children: [
-                  SizedBox(
-                    width: 18,
-                    height: 18,
-                    child: CircularProgressIndicator(strokeWidth: 2, color: onDanger),
-                  ),
-                  const SizedBox(width: Space.md),
-                  Text(_step ?? 'Checking…'),
-                ])
-              : const Text('Delete shop and account'),
-        ),
+          const SizedBox(width: 12),
+          Expanded(child: Text(text, style: inter(15, c.ink, height: 1.4))),
+        ],
       ),
-      slivers: [
-        PagePad(
-          top: Space.sm,
+    );
+
+    final delete = FilledButton(
+      onPressed: _busy || !ready ? null : () => _delete(shopName),
+      style: FilledButton.styleFrom(
+        backgroundColor: c.due,
+        foregroundColor: onDanger,
+        disabledBackgroundColor: c.dueSoft,
+        disabledForegroundColor: c.due.withValues(alpha: _busy ? 1 : 0.6),
+        minimumSize: const Size.fromHeight(56),
+        elevation: 0,
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(CRadius.button)),
+        textStyle: inter(17, onDanger, weight: FontWeight.w600),
+      ),
+      child: _busy
+          ? Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2, color: c.due)),
+                const SizedBox(width: 12),
+                Text(_step ?? 'Checking…'),
+              ],
+            )
+          : const Text('Delete shop and account'),
+    );
+
+    return ClarityPage(
+      bottom: delete,
+      children: [
+        const SizedBox(height: 6),
+        Align(
+          alignment: Alignment.centerLeft,
+          child: IconTile(
+            icon: Icon(Icons.delete_forever_outlined, color: c.due, size: 28),
+            color: c.dueSoft,
+            size: 56,
+          ),
+        ),
+        const SizedBox(height: 16),
+        Semantics(
+          header: true,
+          child: Text(
+            shopName.isEmpty ? 'Delete your shop?' : 'Delete $shopName?',
+            style: inter(28, c.ink, weight: FontWeight.w700, spacing: -0.8, height: 1.2),
+          ),
+        ),
+        const SizedBox(height: 8),
+        Text(
+          'This can’t be undone. Everything below is deleted for good, from every phone.',
+          style: inter(16, c.secondary, height: 1.45),
+        ),
+        const SizedBox(height: 20),
+        Container(
+          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
+          decoration: BoxDecoration(color: c.surface, borderRadius: BorderRadius.circular(CRadius.card)),
           child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              Text('This deletes $shopName for good. It cannot be undone.', style: context.text.titleMedium),
-              const SizedBox(height: Space.md),
-              Panel(
-                child: Column(children: [
-                  point(Icons.people_outline_rounded, '${n(counts?.customers, 'customers')}, with their prescriptions and bills'),
-                  point(Icons.delete_outline_rounded, 'Everything in the Trash, and staff access to the shop'),
-                  point(Icons.account_circle_outlined, 'Your OptiBook account${user?.email == null ? '' : ' (${user!.email})'}'),
-                ]),
-              ),
-              const SizedBox(height: Space.md),
-              const Note(
-                icon: Icons.add_to_drive_outlined,
-                text: 'Prescription photos stay in your Google Drive, in the OptiBook folder. Delete that folder '
-                    'yourself if you don’t need them. Files you exported are not affected.',
-              ),
-              const SizedBox(height: Space.md),
-              OutlinedButton.icon(
-                style: OutlinedButton.styleFrom(minimumSize: const Size.fromHeight(48)),
-                onPressed: _busy ? null : () => exportData(context, ref),
-                icon: const Icon(Icons.file_download_outlined, size: 20),
-                label: const Text('Export your data first'),
-              ),
-              const SizedBox(height: Space.xl),
-              TextField(
-                controller: _name,
-                enabled: !_busy,
-                textCapitalization: TextCapitalization.words,
-                decoration: InputDecoration(labelText: 'Type “$shopName” to confirm'),
-              ),
-              if (user?.usesPassword == true) ...[
-                const SizedBox(height: Space.md),
-                TextField(
-                  controller: _password,
-                  enabled: !_busy,
-                  obscureText: true,
-                  onChanged: (_) => setState(() {}),
-                  decoration: const InputDecoration(labelText: 'Your password'),
-                ),
-              ] else ...[
-                const SizedBox(height: Space.sm),
-                Text('You’ll be asked to choose your Google account once more.', style: context.text.bodySmall),
-              ],
-              if (_error != null) ...[
-                const SizedBox(height: Space.md),
-                Note(icon: Icons.error_outline_rounded, tone: 'danger', text: _error!),
-              ],
-              const SizedBox(height: Space.xl),
+              point('${n(counts?.customers, 'customers')}, with their prescriptions and bills'),
+              point('Everything in the Trash, and staff access to the shop'),
+              point('Your OptiBook account${user?.email == null ? '' : ', ${user!.email}'}'),
             ],
           ),
         ),
+        const ClarityFootnote(
+          'Prescription photos stay in your Google Drive, in the OptiBook folder. Delete that folder yourself if you '
+          'don’t need them. Files you exported are not affected.',
+        ),
+        const SizedBox(height: 18),
+        ClarityButton(
+          label: 'Export your data first',
+          kind: ClarityButtonKind.plain,
+          onPressed: _busy ? null : () => exportData(context, ref),
+        ),
+        const SizedBox(height: 28),
+        ClarityGroup(
+          children: [
+            ClarityFormField(
+              label: 'Type “$shopName” to confirm',
+              hint: shopName,
+              controller: _name,
+              enabled: !_busy,
+              textCapitalization: TextCapitalization.words,
+            ),
+            if (user?.usesPassword == true)
+              ClarityFormField(
+                label: 'Your password',
+                controller: _password,
+                enabled: !_busy,
+                obscureText: true,
+                onChanged: (_) => setState(() {}),
+              ),
+          ],
+        ),
+        if (user?.usesPassword != true)
+          const ClarityFootnote('You’ll be asked to choose your Google account once more.'),
+        if (_error != null) ...[const SizedBox(height: 14), ClarityNotice(danger: true, text: _error!)],
       ],
     );
   }
