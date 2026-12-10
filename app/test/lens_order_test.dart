@@ -122,7 +122,9 @@ void main() {
 
     test('the order page line appears only when the lenses go in another form', () {
       expect(lensOrderNote(p(-2, -0.75, 180), p(-2.25, -0.5, 170)), isNull);
-      expect(lensOrderNote(p(1.25, -0.5, 90, 2.25), p(-2)), 'R orders as +0.75 / +0.50 × 180, fit at 180°');
+      expect(lensOrderNote(p(1.25, -0.5, 90), p(-2)), 'R orders as +0.75 / +0.50 × 180, fit at 180°');
+      // With an ADD the page can't know the lens; here every lens goes transposed at 180.
+      expect(lensOrderNote(p(1.25, -0.5, 90, 2.25), p(-2)), 'R goes transposed, fit at 180°');
     });
   });
 
@@ -150,7 +152,7 @@ void main() {
 
       await open(tester, '/bills/b2');
       await scrollTo(tester, find.text('Order lenses'));
-      expect(find.textContaining('R orders as +0.75 / +0.50 × 180, fit at 180°'), findsOneWidget);
+      expect(find.textContaining('R goes transposed, fit at 180°'), findsOneWidget);
 
       await tester.tap(find.text('Order lenses'));
       await tester.pumpAndSettle();

@@ -79,7 +79,7 @@ String lensOrderMessage({
   String line(String eye, SupplierLens s, [String extra = '']) =>
       '$eye: ${lensPowerText(s.power)}${s.cross ? ' (cross)' : ''}$extra';
   return [
-    'Lens order · $orderNo',
+    if (orderNo.isEmpty || isTemporaryNumber(orderNo)) 'Lens order' else 'Lens order · $orderNo',
     if (lenses.isEmpty) 'Lens' else ...lenses,
     if (mode == LensOrderFor.reading) 'Single vision, for reading',
     '',
@@ -115,22 +115,42 @@ List<String> lensOrderNotes(EyePower right, EyePower left, [LensOrderFor mode = 
 }
 
 /// One line for the order page when the lenses go in a different form from the
-/// prescription, e.g. "R orders as +0.75 / +0.50 × 180, fit at 180°". Null when
-/// both eyes go as written.
+/// prescription. The page doesn't know which lens the shop will order, so with an ADD
+/// it covers both forms: distance (and KT / progressive, which share its SPH and CYL)
+/// and Reading (SPH + ADD), which can transpose differently.
+/// - No ADD: "R orders as +0.75 / +0.50 × 180, fit at 180°".
+/// - With an ADD, every lens goes transposed: "R goes transposed, fit at 180°".
+/// - With an ADD, it depends on the lens: "R: the fit axis depends on the lens, see Order lenses".
+/// Null when every eye goes as written for every lens.
 String? lensOrderNote(EyePower right, EyePower left) {
   final parts = <String>[];
   for (final (eye, p) in [('R', right), ('L', left)]) {
-    final s = supplierLens(p, LensOrderFor.distance);
-    if (s == null) continue;
-    if (s.transposed) {
-      parts.add(
-        '$eye orders as ${lensPowerText(s.power)}${s.power.axis == null ? '' : ', fit at ${s.power.axis}°'}',
-      );
+    final forms = [
+      for (final mode in [LensOrderFor.distance, if (p.add != null) LensOrderFor.reading]) supplierLens(p, mode),
+    ].whereType<SupplierLens>().toList();
+    if (forms.isEmpty) continue;
+    final transposed = forms.where((f) => f.transposed).length;
+    final cross = forms.where((f) => f.cross).length;
+    if (transposed > 0 && transposed < forms.length) {
+      parts.add('$eye: the fit axis depends on the lens, see Order lenses');
+      continue;
     }
-    if (s.cross) parts.add('$eye is a cross power');
+    if (transposed > 0) {
+      final f = forms.first.power;
+      final fit = f.axis == null ? '' : ', fit at ${f.axis}°';
+      parts.add(forms.length == 1 ? '$eye orders as ${lensPowerText(f)}$fit' : '$eye goes transposed$fit');
+    }
+    if (cross == forms.length) {
+      parts.add('$eye is a cross power');
+    } else if (cross > 0) {
+      parts.add('$eye is a cross power for some lenses, see Order lenses');
+    }
   }
   return parts.isEmpty ? null : parts.join(' · ');
 }
+
+/// True when an eye has a power to order (vision alone is not a lens).
+bool hasLensPower(Prescription rx) => _hasPower(rx.right) || _hasPower(rx.left);
 
 /// Opens the lens order for [bill], made to [rx].
 Future<void> showLensOrderSheet(BuildContext context, {required Bill bill, required Prescription rx}) =>

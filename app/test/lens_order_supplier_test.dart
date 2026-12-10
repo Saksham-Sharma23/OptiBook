@@ -166,9 +166,11 @@ void main() {
 
   group('AC3: the order-page note and Reading lenses (T-002 QA-1, P2)', () {
     // What the order page shows today, for the two prescriptions the review found.
-    test('the note is worked out from the distance power only', () {
-      expect(lensOrderNote(p(-1, 0.5, 90, 2), const EyePower()), 'R orders as -0.50 / -0.50 × 180, fit at 180°');
-      expect(lensOrderNote(p(-1, -0.5, 90, 2), const EyePower()), isNull);
+    // Fixed after review: with an ADD the note covers distance and Reading lenses.
+    test('when distance and Reading lenses go in different forms, the note says it depends', () {
+      expect(lensOrderNote(p(-1, 0.5, 90, 2), const EyePower()), 'R: the fit axis depends on the lens, see Order lenses');
+      expect(lensOrderNote(p(-1, -0.5, 90, 2), const EyePower()), 'R: the fit axis depends on the lens, see Order lenses');
+      expect(lensOrderNote(p(-1, -0.5, 90), const EyePower()), isNull, reason: 'no ADD: distance only, as written');
       // ...while Reading lenses for the same prescriptions go as:
       expect(
         lensOrderMessage(
@@ -203,9 +205,6 @@ void main() {
         final b = lensOrderNote(p(-1, -0.5, 90, 2), const EyePower());
         expect(b, isNotNull, reason: 'a transposed Reading lens needs a note');
       },
-      skip:
-          'T-002 QA-1 (P2): the order-page note uses the distance form only; for Reading lenses it can give '
-          'an axis 90° off or no note at all',
     );
   });
 
@@ -324,7 +323,8 @@ void main() {
       await scrollTo(tester, find.text('RX-0002'));
       await tester.drag(find.byType(Scrollable).first, const Offset(0, -200));
       await tester.pumpAndSettle();
-      expect(find.textContaining('R orders as +0.75 / +0.50 × 180, fit at 180°'), findsOneWidget);
+      // rx2 has an ADD: distance and Reading lenses both go transposed at 180 (fixed after review).
+      expect(find.textContaining('R goes transposed, fit at 180°'), findsOneWidget);
       expect(find.text('Order lenses'), findsNothing);
     });
 
@@ -355,7 +355,6 @@ void main() {
           reason: 'only vision was recorded: there is no power to order, the message would hold no lens line',
         );
       },
-      skip: true, // T-002 QA-2 (P3): the button shows for a vision-only prescription and the message has no power line
     );
 
     testWidgets('AC4: the sheet message has the order number, lens items only, no prices, no customer', (tester) async {
@@ -562,6 +561,24 @@ void main() {
       expect(find.textContaining('Left: cross power'), findsOneWidget);
       expect(find.textContaining('Left: ordered transposed. Fit it at 180°, not 90°.'), findsOneWidget);
       expect(find.textContaining('Right:'), findsNothing);
+    });
+  });
+
+  group('after review (nits)', () {
+    test('an offline temporary number is not sent to the supplier', () {
+      final m = lensOrderMessage(orderNo: 'INV-T-7F3K', lenses: const ['Blue-cut lens'], right: p(-2), left: p(-2));
+      expect(m, startsWith('Lens order\n'));
+      expect(m, isNot(contains('INV-T')));
+    });
+
+    test('vision alone is not a lens to order', () {
+      Prescription rx(EyePower r, EyePower l) => Prescription(
+        id: 'r', rxNo: 'RX-1', customerId: 'c', customerName: 'A', customerMobile: '', date: DateTime(2026),
+        right: r, left: l,
+      );
+      expect(hasLensPower(rx(const EyePower(va: '6/6'), const EyePower(va: '6/9'))), isFalse);
+      expect(hasLensPower(rx(const EyePower(va: '6/6'), p(-1))), isTrue);
+      expect(hasLensPower(rx(const EyePower(add: 2), const EyePower())), isTrue, reason: 'reading only');
     });
   });
 }

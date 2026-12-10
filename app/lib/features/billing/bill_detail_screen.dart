@@ -997,8 +997,9 @@ class _OrderPower extends ConsumerWidget {
     final c = Clarity.of(context);
     final rx = ref.watch(prescriptionProvider(prescriptionId));
     final p = rx.value;
-    final orderable = p != null && p.hasPower && bill.status != OrderStatus.delivered;
-    final note = p == null || !p.hasPower ? null : lensOrderNote(p.right, p.left);
+    final lensPower = p != null && hasLensPower(p);
+    final orderable = lensPower && bill.status != OrderStatus.delivered;
+    final note = lensPower ? lensOrderNote(p.right, p.left) : null;
     return Material(
       color: c.surface,
       borderRadius: BorderRadius.circular(CRadius.card),
