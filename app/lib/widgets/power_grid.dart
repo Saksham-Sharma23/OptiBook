@@ -742,7 +742,17 @@ class _AxisPickerState extends State<_AxisPicker> {
   /// Sets the dial from a drag, a nudge or a quick pick, and shows it in the box.
   void _set(int v, {bool fromTyping = false, bool endRight = false}) {
     if (endRight != _endRight) setState(() => _endRight = endRight);
-    if (v == _value) return;
+    if (v == _value) {
+      // The same value again after a typing mistake (e.g. 200): show it and allow Use.
+      if (!fromTyping && (_problem != null || _typed.text != '$v')) {
+        setState(() {
+          _problem = null;
+          _typed.text = '$v';
+          _typed.selection = TextSelection.collapsed(offset: _typed.text.length);
+        });
+      }
+      return;
+    }
     if (v % 5 == 0) Motion.tick(); // a click at every 5°, like a ruler
     setState(() {
       _value = v;

@@ -224,4 +224,23 @@ void main() {
     expect(find.text('160°'), findsNothing, reason: 'closing without Use saves nothing');
     expect(find.text('170°'), findsNothing);
   });
+
+  // Review of T-005: picking the dial's own value after a typing mistake left Use disabled.
+  testWidgets('after a typing mistake, picking the same value again shows it and allows Use', (tester) async {
+    await openRxForm(tester);
+    await setCyl(tester, 'Right', '-0.75');
+    await openAxis(tester, 'Right');
+    await tester.ensureVisible(find.bySemanticsLabel('90°'));
+    await tapLabel(tester, '90°');
+    await tester.enterText(find.byType(TextField), '200');
+    await tester.pumpAndSettle();
+    expect(find.text('Between 1 and 180'), findsOneWidget);
+    await tester.ensureVisible(find.bySemanticsLabel('90°'));
+    await tapLabel(tester, '90°');
+    expect(readout(tester), '90');
+    expect(find.text('Between 1 and 180'), findsNothing);
+    await tester.tap(find.text('Use 90°'));
+    await tester.pumpAndSettle();
+    expect(find.text('90°'), findsOneWidget);
+  });
 }
