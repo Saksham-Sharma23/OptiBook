@@ -6,6 +6,7 @@ import 'package:material_ui/material_ui.dart';
 import 'auth/auth_controller.dart';
 import 'photos/photo_sync.dart';
 import 'providers.dart';
+import 'repositories/repositories.dart' show kUpgradeBatch;
 
 /// Finishes work saved while offline: permanent bill/Rx numbers and photo uploads.
 /// Runs on sign-in, when the app comes back to the foreground, and every 2 minutes.
@@ -68,8 +69,7 @@ class _BackgroundSyncState extends ConsumerState<BackgroundSync> with WidgetsBin
       ref.read(prescriptionRepositoryProvider).upgradeOldRecords,
       ref.read(billRepositoryProvider).upgradeOldRecords,
     ]) {
-      // Each call upgrades one batch; a shop with thousands of old records takes a few.
-      for (var i = 0; i < 20 && await upgrade() > 0; i++) {}
+      await upgradeAll(upgrade);
     }
     await ref.read(trashRepositoryProvider).purgeExpired();
     _tidied = session;
@@ -84,5 +84,16 @@ class _BackgroundSyncState extends ConsumerState<BackgroundSync> with WidgetsBin
       }
     });
     return widget.child;
+  }
+}
+
+/// Runs [upgrade] (one call finds up to [kUpgradeBatch] old records and sends their
+/// upgrade) until a call finds less than a full page: those were the last. A shop with
+/// thousands of old records takes a few calls, at most 20. Asking again after a partial
+/// page would only find the same records while their upgrade is on its way (or after the
+/// cloud refused it), reading them again for nothing.
+Future<void> upgradeAll(Future<int> Function() upgrade) async {
+  for (var i = 0; i < 20; i++) {
+    if (await upgrade() < kUpgradeBatch) return;
   }
 }
