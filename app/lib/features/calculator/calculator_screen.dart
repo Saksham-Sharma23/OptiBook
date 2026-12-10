@@ -19,6 +19,7 @@ import '../../widgets/power_grid.dart';
 import '../../widgets/scan_rx.dart';
 import '../billing/bill_form_screen.dart' show OrderDraft;
 import '../billing/payment_dialog.dart' show AmountField;
+import '../orders/lens_order.dart';
 import 'lens_picker.dart';
 
 /// Lens power calculator: transposition, reading power, spherical equivalent.
@@ -277,19 +278,20 @@ class _CalculatorScreenState extends ConsumerState<CalculatorScreen> {
           const ClarityFootnote(
             'How it reads on a bill and on the lab slip. “Start an order” carries this power and lens into New order.',
           ),
+        if (hasCyl) _supplierForm(),
         if (hasCyl)
           _result(
             'Transposed',
             'Same lens written with the opposite cylinder sign: SPH + CYL, −CYL, axis ± 90°.',
             PowerTable(right: Optics.transpose(_right), left: Optics.transpose(_left)),
-            0,
+            1,
           ),
         if (hasAdd)
           _result(
             'Reading power',
             'Distance SPH + ADD. Use for single-vision reading glasses.',
             PowerTable(right: Optics.nearPower(_right), left: Optics.nearPower(_left)),
-            1,
+            2,
           ),
         if (hasInput)
           _result(
@@ -304,9 +306,39 @@ class _CalculatorScreenState extends ConsumerState<CalculatorScreen> {
                 ],
               ),
             ),
-            2,
+            3,
           ),
       ],
+    );
+  }
+
+  /// The power as a supplier stocks it (FR-CALC-04, BR-RX-07), with what changed.
+  Widget _supplierForm() {
+    final c = Clarity.of(context);
+    final notes = lensOrderNotes(_right, _left);
+    return _result(
+      'Order from supplier as',
+      'Stock lenses are labelled with SPH and CYL of the same sign. A power written with opposite signs '
+          'is transposed to that form; a cross power has none and goes in minus-cylinder form.',
+      Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          PowerTable(right: Optics.supplierForm(_right).power, left: Optics.supplierForm(_left).power),
+          Divider(height: 22, thickness: 1, color: c.hairline),
+          if (notes.isEmpty)
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 4),
+              child: Text('Goes as written: no change needed.', style: inter(14, c.secondary, height: 1.4)),
+            )
+          else
+            for (final n in notes)
+              Padding(
+                padding: const EdgeInsets.fromLTRB(4, 0, 4, 6),
+                child: Text(n, style: inter(14, c.accentText, height: 1.4).copyWith(fontFeatures: clarityTabular)),
+              ),
+        ],
+      ),
+      0,
     );
   }
 }
