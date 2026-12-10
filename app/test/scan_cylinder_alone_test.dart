@@ -172,14 +172,15 @@ L      -1.00     -       - '''));
   });
 
   group('Edge cases', () {
-    test('a doubtful lone power is reported as a doubtful CYL, left blank, on a plano SPH', () {
-      // Main reads this as "Right SPH -0.30" (blank). With T-001 the axis says it is a
-      // cylinder, so the SPH is plano and the unreadable value is the CYL.
+    // Review of T-001: turning an unreadable value into a CYL left a highlighted SPH 0.00
+    // that read as a valid plano eye. An unreadable lone power is now left as main reads it.
+    test('an unreadable lone power stays blank and doubtful; no plano SPH is made up', () {
       final r = parseRx(slip('R -0.30 x 180'));
+      expect(r.right.sph, isNull);
       expect(r.right.cyl, isNull);
       expect(r.right.axis, isNull);
-      expect(r.doubtful, contains('Right CYL -0.30'));
-      expect(r.right.sph, 0);
+      expect(r.doubtful, contains('Right SPH -0.30'));
+      expect(r.filled, isNot(contains('right.sph')));
     });
 
     test(
@@ -194,8 +195,6 @@ NV R +0.50 x 180'''));
         expect([r.right.sph, r.right.cyl, r.right.axis], [-2.0, -0.5, 180]);
         expect(r.right.add, anyOf(isNull, 2.5));
       },
-      skip: 'T-001 QA bug 1 (P3): the cylinder-alone rule also runs on near rows, '
-          'so a near power with an axis becomes plano and the ADD is computed wrong (2.00, main: 2.50)',
     );
 
     test('a doctor line with an "R" and an "x" in it does not create a cylinder', () {

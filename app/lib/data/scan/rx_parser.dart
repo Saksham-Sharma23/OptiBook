@@ -401,7 +401,8 @@ class _Parser {
         if (i >= next) next = i + 1;
       }
     }
-    _cylinderAlone(picks);
+    // Distance rows only: on a near row the lone power is the near SPH (the ADD comes from it).
+    if (type == _K.dist) _cylinderAlone(picks);
     for (final p in picks) {
       _apply(eye, type, p.kind, p.tok);
     }
@@ -410,7 +411,9 @@ class _Parser {
   /// "R -0.50 DC x 180" or "+1.50 x 45": one power and a written axis is a
   /// cylinder on a plano sphere, not a sphere (an axis needs a cylinder). Only
   /// when the axis follows "x" or AXIS, so a stray number can't invent a cylinder,
-  /// and only for a power a cylinder can have.
+  /// and only for a value that is a real cylinder power (a decimal in 0.25 steps,
+  /// up to 6.00): an unreadable one such as -0.30 is left as today, never turned
+  /// into a plano SPH that looks valid.
   static void _cylinderAlone(List<({_K kind, _Tok tok, bool labelled})> picks) {
     final powers = picks.where((p) => p.kind == _K.sph || p.kind == _K.cyl).toList();
     if (powers.length != 1) return;
@@ -418,7 +421,8 @@ class _Parser {
     if (only.kind != _K.sph || only.labelled) return;
     if (!picks.any((p) => p.kind == _K.axis && p.labelled)) return;
     final v = only.tok.value!;
-    if (v == 0 || v.abs() > 6) return;
+    final quarter = ((v * 4) - (v * 4).round()).abs() < 0.01;
+    if (!only.tok.decimal || !quarter || v == 0 || v.abs() > 6) return;
     final t = only.tok;
     final plano = _Tok(_K.number, 'PL', t.left, t.left, t.height, value: 0, decimal: true);
     picks[picks.indexOf(only)] = (kind: _K.cyl, tok: t, labelled: false);
