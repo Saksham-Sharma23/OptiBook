@@ -61,6 +61,9 @@ Future<void> _activateAppCheck() async {
 /// App-wide snackbars that aren't tied to one screen (e.g. a change the cloud refused).
 final rootMessengerKey = GlobalKey<ScaffoldMessengerState>();
 
+/// The app's language: English as written in India.
+const kAppLocale = Locale('en', 'IN');
+
 class OptiBookApp extends ConsumerWidget {
   const OptiBookApp({super.key});
 
@@ -74,6 +77,11 @@ class OptiBookApp extends ConsumerWidget {
       theme: buildTheme(Brightness.light),
       darkTheme: buildTheme(Brightness.dark),
       themeMode: ref.watch(themeModeProvider),
+      // Indian English: date pickers type and show dates day first (DD/MM/YYYY),
+      // like the date of birth field and the shops' own habit.
+      locale: kAppLocale,
+      supportedLocales: const [kAppLocale],
+      localizationsDelegates: GlobalMaterialLocalizations.delegates,
       routerConfig: ref.watch(routerProvider),
       builder: (context, child) => WriteFailureListener(
         messengerKey: rootMessengerKey,
