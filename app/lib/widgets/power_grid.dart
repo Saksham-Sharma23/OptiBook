@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:material_ui/material_ui.dart';
 
 import '../core/clarity.dart';
@@ -175,7 +177,13 @@ class _EyeRow extends StatelessWidget {
             enabled: hasCyl,
             warning: Optics.missingAxis(power),
             onTap: () async {
-              final v = await pickAxis(context, title: '$name eye · AXIS', current: power.axis);
+              final v = await pickAxis(
+                context,
+                title: '$name eye · AXIS',
+                current: power.axis,
+                otherEye: other.isEmpty ? null : (name == 'Right' ? 'Left' : 'Right'),
+                suggest: other.axis,
+              );
               if (v != null) onChanged(power.copyWith(axis: () => v.value));
             },
           ),
@@ -673,80 +681,365 @@ class _PowerPickerState extends State<_PowerPicker> {
   }
 }
 
-Future<Picked<int>?> pickAxis(BuildContext context, {required String title, int? current}) {
-  final controller = TextEditingController(text: current?.toString() ?? '');
-  return showClaritySheet<Picked<int>>(context, (ctx) {
-    final t = _Tok.of(ctx);
-    void submit() {
-      final v = int.tryParse(controller.text);
-      if (v != null && v >= 0 && v <= 180) {
-        Motion.tick();
-        Navigator.pop(ctx, Picked(v == 0 ? 180 : v));
-      }
-    }
+/// Picks an AXIS (1–180). Buttons: one tap in 5° steps, with a TABO picture and
+/// the other eye's axis ([suggest]) as "Same" and "Mirror". Type: the number typed.
+Future<Picked<int>?> pickAxis(
+  BuildContext context, {
+  required String title,
+  int? current,
+  String? otherEye,
+  int? suggest,
+}) {
+  return showClaritySheet<Picked<int>>(
+    context,
+    (_) => _AxisPicker(title: title, current: current, otherEye: otherEye, suggest: suggest),
+  );
+}
 
+/// The other eye's axis mirrored: astigmatism is often symmetric between the eyes
+/// (right 175° with left 5°). 180 and 90 mirror to themselves.
+int mirrorAxis(int axis) {
+  final m = 180 - axis;
+  return m <= 0 ? 180 : m;
+}
+
+class _AxisPicker extends StatefulWidget {
+  const _AxisPicker({required this.title, this.current, this.otherEye, this.suggest});
+  final String title;
+  final int? current;
+  final String? otherEye;
+  final int? suggest;
+
+  @override
+  State<_AxisPicker> createState() => _AxisPickerState();
+}
+
+class _AxisPickerState extends State<_AxisPicker> {
+  /// Buttons or Type, remembered for the rest of the session like the power picker's.
+  static bool _useType = false;
+
+  late final _controller = TextEditingController(text: widget.current?.toString() ?? '');
+
+  /// Ends in 5 (5…175) rather than 0 (10…180).
+  late bool _fives = (widget.current ?? widget.suggest ?? 0) % 10 == 5;
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  void _pick(int v) {
+    Motion.tick();
+    Navigator.pop(context, Picked(v));
+  }
+
+  void _submit() {
+    final v = int.tryParse(_controller.text);
+    if (v != null && v >= 0 && v <= 180) _pick(v == 0 ? 180 : v);
+  }
+
+  @override
+  Widget build(BuildContext context) {
     return Padding(
-      padding: EdgeInsets.only(bottom: MediaQuery.viewInsetsOf(ctx).bottom + Space.xl),
+      padding: EdgeInsets.only(bottom: MediaQuery.viewInsetsOf(context).bottom + Space.xl),
       child: Column(
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          _SheetHeader(title: title, onClear: () => Navigator.pop(ctx, const Picked<int>(null))),
+          _SheetHeader(title: widget.title, onClear: () => Navigator.pop(context, const Picked<int>(null))),
           Padding(
-            padding: const EdgeInsets.symmetric(horizontal: Space.page),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                TextField(
-                  controller: controller,
-                  autofocus: true,
-                  keyboardType: TextInputType.number,
-                  style: context.text.headlineSmall?.copyWith(fontFeatures: tabular),
-                  decoration: const InputDecoration(
-                    labelText: 'Axis',
-                    helperText: 'Between 1 and 180',
-                    suffixText: '°',
-                  ),
-                  onSubmitted: (_) => submit(),
-                ),
-                const SizedBox(height: Space.lg),
-                Text('COMMON', style: ctx.text.labelSmall),
-                const SizedBox(height: Space.sm),
-                Wrap(
-                  spacing: Space.sm,
-                  runSpacing: Space.sm,
-                  children: [
-                    for (final a in const [10, 20, 45, 90, 135, 160, 170, 180])
-                      Material(
-                        color: t.surfaceMuted,
-                        borderRadius: BorderRadius.circular(Radii.sm),
-                        child: InkWell(
-                          borderRadius: BorderRadius.circular(Radii.sm),
-                          onTap: () {
-                            Motion.tick();
-                            Navigator.pop(ctx, Picked(a));
-                          },
-                          child: Padding(
-                            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-                            child: Text(
-                              '$a°',
-                              style: TextStyle(fontFeatures: tabular, fontWeight: FontWeight.w600, color: t.text),
-                            ),
-                          ),
-                        ),
-                      ),
-                  ],
-                ),
-                const SizedBox(height: Space.xl),
-                FilledButton(onPressed: submit, child: const Text('Done')),
-              ],
+            padding: const EdgeInsets.fromLTRB(Space.page, 0, Space.page, Space.md),
+            child: ClaritySegmented<bool>(
+              values: const [false, true],
+              selected: _useType,
+              label: (v) => v ? 'Type' : 'Buttons',
+              onChanged: (v) => setState(() => _useType = v),
             ),
           ),
+          Flexible(child: SingleChildScrollView(child: _useType ? _typed(context) : _buttons(context))),
         ],
       ),
     );
-  });
+  }
+
+  /// Ends in ·0 / ·5, 18 buttons that each show their angle, the TABO picture and
+  /// the other eye's axis. One tap picks and closes.
+  Widget _buttons(BuildContext context) {
+    final c = Clarity.of(context);
+    final values = [for (var a = _fives ? 5 : 10; a <= 180; a += 10) a];
+    final other = widget.suggest;
+
+    Widget button(int a) {
+      final selected = widget.current == a;
+      final fg = selected ? c.onAccent : c.ink;
+      return Expanded(
+        child: Padding(
+          padding: const EdgeInsets.all(4),
+          child: Semantics(
+            button: true,
+            selected: selected,
+            label: '$a°',
+            excludeSemantics: true,
+            child: Material(
+              color: selected ? c.accent : c.field,
+              borderRadius: BorderRadius.circular(12),
+              child: InkWell(
+                borderRadius: BorderRadius.circular(12),
+                onTap: () => _pick(a),
+                child: SizedBox(
+                  height: 54,
+                  child: Column(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children: [
+                      CustomPaint(
+                        size: const Size(16, 16),
+                        painter: _AxisGlyph(a, selected ? c.onAccent : c.secondary),
+                      ),
+                      const SizedBox(height: 4),
+                      Text(
+                        '$a',
+                        style: TextStyle(fontSize: 15, fontWeight: FontWeight.w600, fontFeatures: tabular, color: fg),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+    }
+
+    Widget chip(String label, int a) => Expanded(
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 4),
+        child: Semantics(
+          button: true,
+          label: label,
+          excludeSemantics: true,
+          child: Material(
+            color: c.accentSoft,
+            borderRadius: BorderRadius.circular(12),
+            child: InkWell(
+              borderRadius: BorderRadius.circular(12),
+              onTap: () => _pick(a),
+              child: SizedBox(
+                height: 46,
+                child: Center(
+                  child: Text(
+                    label,
+                    style: TextStyle(
+                      fontSize: 15,
+                      fontWeight: FontWeight.w600,
+                      fontFeatures: tabular,
+                      color: c.accentText,
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(Space.page - 4, 0, Space.page - 4, 0),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Semantics(
+            label: widget.current == null ? 'No axis yet' : 'Axis ${widget.current}° on the TABO scale',
+            excludeSemantics: true,
+            child: SizedBox(
+              height: 118,
+              child: CustomPaint(
+                painter: _TaboPainter(
+                  axis: widget.current,
+                  line: c.accent,
+                  scale: c.hairline,
+                  text: c.secondary,
+                  ink: c.ink,
+                ),
+              ),
+            ),
+          ),
+          const SizedBox(height: 8),
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 4),
+            child: ClaritySegmented<bool>(
+              values: const [false, true],
+              selected: _fives,
+              label: (v) => v ? 'Ends in ·5' : 'Ends in ·0',
+              onChanged: (v) => setState(() => _fives = v),
+            ),
+          ),
+          const SizedBox(height: 8),
+          for (var r = 0; r < 3; r++) Row(children: [for (var i = 0; i < 6; i++) button(values[r * 6 + i])]),
+          if (other != null && widget.otherEye != null) ...[
+            Padding(
+              padding: const EdgeInsets.fromLTRB(8, 14, 8, 8),
+              child: Text(
+                '${widget.otherEye} eye is $other°',
+                style: TextStyle(fontSize: 13.5, color: c.secondary, fontWeight: FontWeight.w500),
+              ),
+            ),
+            Row(
+              children: [
+                chip('Same $other°', other),
+                if (mirrorAxis(other) != other) chip('Mirror ${mirrorAxis(other)}°', mirrorAxis(other)),
+              ],
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+
+  /// Typing the axis, as before: any whole number 1–180, plus the common values.
+  Widget _typed(BuildContext context) {
+    final t = _Tok.of(context);
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: Space.page),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          TextField(
+            controller: _controller,
+            autofocus: true,
+            keyboardType: TextInputType.number,
+            style: context.text.headlineSmall?.copyWith(fontFeatures: tabular),
+            decoration: const InputDecoration(labelText: 'Axis', helperText: 'Between 1 and 180', suffixText: '°'),
+            onSubmitted: (_) => _submit(),
+          ),
+          const SizedBox(height: Space.lg),
+          Text('COMMON', style: context.text.labelSmall),
+          const SizedBox(height: Space.sm),
+          Wrap(
+            spacing: Space.sm,
+            runSpacing: Space.sm,
+            children: [
+              for (final a in const [10, 20, 45, 90, 135, 160, 170, 180])
+                Material(
+                  color: t.surfaceMuted,
+                  borderRadius: BorderRadius.circular(Radii.sm),
+                  child: InkWell(
+                    borderRadius: BorderRadius.circular(Radii.sm),
+                    onTap: () => _pick(a),
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+                      child: Text(
+                        '$a°',
+                        style: TextStyle(fontFeatures: tabular, fontWeight: FontWeight.w600, color: t.text),
+                      ),
+                    ),
+                  ),
+                ),
+            ],
+          ),
+          const SizedBox(height: Space.xl),
+          FilledButton(onPressed: _submit, child: const Text('Done')),
+        ],
+      ),
+    );
+  }
 }
+
+/// A small line at [axis] degrees (0 on the right, counter-clockwise), as on a
+/// TABO scale: 180 lies flat, 90 stands up, 45 leans right.
+class _AxisGlyph extends CustomPainter {
+  _AxisGlyph(this.axis, this.color);
+  final int axis;
+  final Color color;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final r = size.shortestSide / 2 - 1;
+    final centre = size.center(Offset.zero);
+    final a = axis * 3.141592653589793 / 180;
+    final d = Offset(r * _cos(a), -r * _sin(a));
+    canvas.drawLine(
+      centre - d,
+      centre + d,
+      Paint()
+        ..color = color
+        ..strokeWidth = 2.2
+        ..strokeCap = StrokeCap.round,
+    );
+  }
+
+  @override
+  bool shouldRepaint(_AxisGlyph old) => old.axis != axis || old.color != color;
+}
+
+/// The TABO half-circle (0° right, 90° top, 180° left) with the chosen axis drawn
+/// from the centre, and its value under it.
+class _TaboPainter extends CustomPainter {
+  _TaboPainter({required this.axis, required this.line, required this.scale, required this.text, required this.ink});
+  final int? axis;
+  final Color line;
+  final Color scale;
+  final Color text;
+  final Color ink;
+
+  static const _pi = 3.141592653589793;
+
+  void _label(Canvas canvas, String s, Offset at, Color color, double size, {FontWeight weight = FontWeight.w500}) {
+    final tp = TextPainter(
+      text: TextSpan(
+        text: s,
+        style: TextStyle(fontSize: size, color: color, fontWeight: weight, fontFeatures: tabular),
+      ),
+      textDirection: TextDirection.ltr,
+    )..layout();
+    tp.paint(canvas, at - Offset(tp.width / 2, tp.height / 2));
+  }
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    // Room above the arc for the 90 label and below the centre for the value.
+    final r = (size.height - 48).clamp(30.0, size.width / 2 - 30);
+    final centre = Offset(size.width / 2, size.height - 22);
+    final arc = Paint()
+      ..color = scale
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 2;
+    canvas.drawArc(Rect.fromCircle(center: centre, radius: r), _pi, _pi, false, arc);
+    canvas.drawLine(centre - Offset(r, 0), centre + Offset(r, 0), arc);
+    for (var d = 0; d <= 180; d += 15) {
+      final a = d * _pi / 180;
+      final dir = Offset(_cos(a), -_sin(a));
+      final long = d % 45 == 0;
+      canvas.drawLine(centre + dir * (r - (long ? 9 : 5)), centre + dir * r, arc..strokeWidth = long ? 2 : 1.4);
+      if (long) _label(canvas, '$d', centre + dir * (r + 13), text, 11.5);
+    }
+    if (axis case final ax?) {
+      final a = ax * _pi / 180;
+      canvas.drawLine(
+        centre,
+        centre + Offset(_cos(a), -_sin(a)) * (r - 2),
+        Paint()
+          ..color = line
+          ..strokeWidth = 3.5
+          ..strokeCap = StrokeCap.round,
+      );
+      canvas.drawCircle(centre, 4.5, Paint()..color = line);
+      _label(canvas, '$ax°', centre + const Offset(0, 14), ink, 16, weight: FontWeight.w700);
+    } else {
+      canvas.drawCircle(centre, 3.5, Paint()..color = scale);
+      _label(canvas, 'Tap a value', centre + const Offset(0, 14), text, 13);
+    }
+  }
+
+  @override
+  bool shouldRepaint(_TaboPainter old) => old.axis != axis || old.line != line || old.ink != ink;
+}
+
+double _sin(double a) => math.sin(a);
+double _cos(double a) => math.cos(a);
 
 /// Read-only power table for detail screens and lists.
 class PowerTable extends StatelessWidget {
