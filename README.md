@@ -159,4 +159,4 @@ Repository tests use `fake_cloud_firestore`; auth tests use a fake auth service;
 | [docs/BACKEND_INTEGRATION.md](docs/BACKEND_INTEGRATION.md) | The repository contract the UI relies on |
 | [docs/LOGIN_AND_DATA_OPTIONS.md](docs/LOGIN_AND_DATA_OPTIONS.md) | Login and storage options considered |
 | [docs/AUDIT_AND_PLAN.md](docs/AUDIT_AND_PLAN.md) | Audit of what's needed to make it sellable |
-| [docs/FEATURE_IDEAS.md](docs/FEATURE_IDEAS.md) | Backlog of ideas after version 1 |
+| [docs/FEATURES.md](docs/FEATURES.md) | Feature list: what's live, waiting on a branch, being built, planned or an idea, and known bugs, traced to the FDD and TDD |

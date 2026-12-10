@@ -1,0 +1,22 @@
+{
+  "permissions": {
+    "additionalDirectories": ["D:/Projects/OptiBook/docs"],
+    "allow": [
+      "Bash(flutter analyze:*)",
+      "Bash(flutter test:*)",
+      "Bash(flutter pub get:*)",
+      "Bash(git status:*)",
+      "Bash(git diff:*)",
+      "Bash(git log:*)",
+      "Bash(git show:*)",
+      "Bash(git branch:*)",
+      "Bash(git worktree list:*)"
+    ],
+    "ask": [
+      "Bash(git push:*)",
+      "Bash(firebase deploy:*)",
+      "PowerShell(git push:*)",
+      "PowerShell(firebase deploy:*)"
+    ]
+  }
+}

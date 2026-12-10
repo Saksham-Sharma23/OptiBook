@@ -1,6 +1,18 @@
 # --- Project ---
-.claude/
+# .claude/ stays local except the team setup (agents, shared settings, workflow
+# commands), which must be committed so every worktree session sees it.
+.claude/*
+!.claude/agents/
+!.claude/settings.json
+!.claude/skills/
+.claude/skills/*
+!.claude/skills/new-task/
+!.claude/skills/deliver/
+!.claude/skills/board/
+!.claude/skills/features/
 docs/
+# Material from other projects, kept for reference only (distilled into docs/research/)
+RnD/
 
 # --- OS / editors ---
 .DS_Store

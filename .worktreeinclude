@@ -1,0 +1,5 @@
+# Git-ignored files copied into each new worktree (`claude -w`), so a task
+# branch can also build the dev APK for the phone.
+app/app_check.dev.json
+.claude/skills/flutter-design/
+.claude/skills/mobile-app-design-mastery/
