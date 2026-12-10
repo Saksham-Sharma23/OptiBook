@@ -66,9 +66,23 @@ class PowerGridEditor extends StatelessWidget {
           ],
         ),
         const SizedBox(height: Space.sm),
-        _EyeRow(code: 'OD', name: 'Right', power: right, onChanged: onRightChanged, highlighted: highlighted),
+        _EyeRow(
+          code: 'OD',
+          name: 'Right',
+          power: right,
+          other: left,
+          onChanged: onRightChanged,
+          highlighted: highlighted,
+        ),
         const SizedBox(height: Space.sm),
-        _EyeRow(code: 'OS', name: 'Left', power: left, onChanged: onLeftChanged, highlighted: highlighted),
+        _EyeRow(
+          code: 'OS',
+          name: 'Left',
+          power: left,
+          other: right,
+          onChanged: onLeftChanged,
+          highlighted: highlighted,
+        ),
         Align(
           alignment: Alignment.centerRight,
           child: TextButton.icon(
@@ -92,12 +106,17 @@ class _EyeRow extends StatelessWidget {
     required this.code,
     required this.name,
     required this.power,
+    required this.other,
     required this.onChanged,
     this.highlighted = const {},
   });
   final String code;
   final String name;
   final EyePower power;
+
+  /// The other eye: an empty box starts on its sign and range (most people's
+  /// eyes are on the same side).
+  final EyePower other;
   final ValueChanged<EyePower> onChanged;
   final Set<String> highlighted;
 
@@ -122,6 +141,7 @@ class _EyeRow extends StatelessWidget {
                 title: '$name eye · SPH',
                 values: Optics.sphValues,
                 current: power.sph,
+                suggest: other.sph,
               );
               if (v != null) onChanged(power.copyWith(sph: () => v.value));
             },
@@ -138,6 +158,7 @@ class _EyeRow extends StatelessWidget {
                 title: '$name eye · CYL',
                 values: Optics.cylValues,
                 current: power.cyl,
+                suggest: other.cyl,
               );
               if (v != null) {
                 final cleared = v.value == null || v.value == 0;
@@ -259,13 +280,19 @@ class Picked<T> {
   final T? value;
 }
 
+/// Picks a power from [values]. An empty box ([current] null) starts on the sign
+/// and range of [suggest], usually the other eye's value.
 Future<Picked<double>?> pickPower(
   BuildContext context, {
   required String title,
   required List<double> values,
   double? current,
+  double? suggest,
 }) {
-  return showClaritySheet<Picked<double>>(context, (_) => _PowerPicker(title: title, values: values, current: current));
+  return showClaritySheet<Picked<double>>(
+    context,
+    (_) => _PowerPicker(title: title, values: values, current: current, suggest: suggest),
+  );
 }
 
 class _SheetHeader extends StatelessWidget {
@@ -289,10 +316,11 @@ class _SheetHeader extends StatelessWidget {
 }
 
 class _PowerPicker extends StatefulWidget {
-  const _PowerPicker({required this.title, required this.values, this.current});
+  const _PowerPicker({required this.title, required this.values, this.current, this.suggest});
   final String title;
   final List<double> values;
   final double? current;
+  final double? suggest;
 
   @override
   State<_PowerPicker> createState() => _PowerPickerState();
@@ -303,12 +331,27 @@ class _PowerPickerState extends State<_PowerPicker> {
   /// prefers typing gets the pad in every box.
   static bool _useKeypad = false;
 
-  late bool _minus = widget.current == null ? true : widget.current! <= 0;
+  /// Whole numbers per tab: 0–6, 7–13, 14–20.
+  static const _bandSize = 7;
+
+  /// Starts on the box's own sign, else the other eye's, else minus (the commoner).
+  late bool _minus = _startMinus();
+  late int _band = _bandOf(widget.current ?? widget.suggest);
   String _typed = '';
+
+  bool _startMinus() {
+    for (final v in [widget.current, widget.suggest]) {
+      if (v != null && v.abs() > 0.001) return v < 0;
+    }
+    return true;
+  }
 
   bool get _hasNegative => widget.values.any((v) => v < 0);
   double get _min => widget.values.reduce((a, b) => a < b ? a : b);
   double get _max => widget.values.reduce((a, b) => a > b ? a : b);
+  int get _maxWhole => (_max.abs() > _min.abs() ? _max.abs() : _min.abs()).floor();
+  int get _bands => _maxWhole ~/ _bandSize + 1;
+  int _bandOf(double? v) => v == null ? 0 : (v.abs().floor() ~/ _bandSize).clamp(0, _bands - 1);
 
   ({double? value, String? problem}) get _parsed =>
       Optics.parseTyped(_typed, negative: _hasNegative && _minus, min: _min, max: _max);
@@ -336,82 +379,179 @@ class _PowerPickerState extends State<_PowerPicker> {
 
   @override
   Widget build(BuildContext context) {
-    return SizedBox(
-      height: MediaQuery.sizeOf(context).height * (_useKeypad ? 0.7 : 0.62),
+    final height = MediaQuery.sizeOf(context).height;
+    final top = [
+      _SheetHeader(title: widget.title, onClear: () => Navigator.pop(context, const Picked<double>(null))),
+      Padding(
+        padding: const EdgeInsets.fromLTRB(Space.page, 0, Space.page, Space.md),
+        child: ClaritySegmented<bool>(
+          values: const [false, true],
+          selected: _useKeypad,
+          label: (v) => v ? 'Number pad' : 'Buttons',
+          onChanged: (v) => setState(() => _useKeypad = v),
+        ),
+      ),
+    ];
+    if (_useKeypad) {
+      return SizedBox(
+        height: height * 0.7,
+        child: Column(children: [...top, Expanded(child: _keypad(context))]),
+      );
+    }
+    // Buttons size to their content; only a very short screen scrolls.
+    return ConstrainedBox(
+      constraints: BoxConstraints(maxHeight: height * 0.92),
       child: Column(
-        children: [
-          _SheetHeader(title: widget.title, onClear: () => Navigator.pop(context, const Picked<double>(null))),
-          Padding(
-            padding: const EdgeInsets.fromLTRB(Space.page, 0, Space.page, Space.md),
-            child: ClaritySegmented<bool>(
-              values: const [false, true],
-              selected: _useKeypad,
-              label: (v) => v ? 'Number pad' : 'Buttons',
-              onChanged: (v) => setState(() => _useKeypad = v),
-            ),
-          ),
-          Expanded(child: _useKeypad ? _keypad(context) : _buttons(context)),
-        ],
+        mainAxisSize: MainAxisSize.min,
+        children: [...top, Flexible(child: SingleChildScrollView(child: _buttons(context)))],
       ),
     );
   }
 
+  /// A big Minus / Plus choice, tabs of whole numbers for strong powers, and the
+  /// values in rows of four, one row per whole number (2.00 2.25 2.50 2.75), so
+  /// every value is always in the same place and nothing needs scrolling.
   Widget _buttons(BuildContext context) {
-    final t = _Tok.of(context);
-    final shown = _hasNegative ? widget.values.where((v) => _minus ? v <= 0 : v >= 0).toList() : [...widget.values];
-    if (_hasNegative && _minus) shown.sort((a, b) => b.compareTo(a));
-    return Column(
-      children: [
-        if (_hasNegative)
-          Padding(
-            padding: const EdgeInsets.fromLTRB(Space.page, 0, Space.page, Space.md),
-            child: ClaritySegmented<bool>(
-              values: const [true, false],
-              selected: _minus,
-              label: (v) => v ? 'Minus  −' : 'Plus  +',
-              onChanged: (v) => setState(() => _minus = v),
-            ),
-          ),
-        Expanded(
-          child: AnimatedSwitcher(
-            duration: Motion.medium,
-            child: GridView.builder(
-              key: ValueKey(_minus),
-              padding: const EdgeInsets.fromLTRB(Space.page, 0, Space.page, Space.xl),
-              gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
-                crossAxisCount: 4,
-                mainAxisSpacing: Space.sm,
-                crossAxisSpacing: Space.sm,
-                childAspectRatio: 1.75,
-              ),
-              itemCount: shown.length,
-              itemBuilder: (_, i) {
-                final v = shown[i];
-                final selected = widget.current != null && (widget.current! - v).abs() < 0.001;
-                return Material(
-                  color: selected ? t.accent : t.surfaceMuted,
-                  borderRadius: BorderRadius.circular(Radii.sm + 2),
-                  child: InkWell(
-                    borderRadius: BorderRadius.circular(Radii.sm + 2),
-                    onTap: () => _pick(v),
-                    child: Center(
-                      child: Text(
-                        Optics.power(v),
-                        style: TextStyle(
-                          fontFeatures: tabular,
-                          fontSize: 15,
-                          fontWeight: FontWeight.w600,
-                          color: selected ? t.onAccent : t.text,
+    final c = Clarity.of(context);
+    Color tone(bool minus) => minus ? c.accent : c.waiting;
+    Color onTone(bool minus) => minus ? c.onAccent : c.onInk;
+
+    final lo = _bands > 1 ? _band * _bandSize : 0;
+    final hi = _bands > 1 ? lo + _bandSize : _maxWhole + 1;
+    final rows = <int, Map<int, double>>{}; // whole number → quarter (0–3) → value
+    for (final v in widget.values) {
+      if (_hasNegative && (_minus ? v > 0 : v < 0)) continue;
+      final m = v.abs();
+      final whole = m.floor();
+      if (whole < lo || whole >= hi) continue;
+      (rows[whole] ??= {})[((m - whole) * 4).round()] = v;
+    }
+    final wholes = rows.keys.toList()..sort();
+
+    Widget signButton(bool minus) {
+      final on = _minus == minus;
+      return Expanded(
+        child: Semantics(
+          button: true,
+          selected: on,
+          label: minus ? 'Minus' : 'Plus',
+          excludeSemantics: true,
+          child: Material(
+            color: on ? tone(minus) : (minus ? c.accentSoft : c.waitingSoft),
+            borderRadius: BorderRadius.circular(14),
+            child: InkWell(
+              borderRadius: BorderRadius.circular(14),
+              onTap: () {
+                Motion.tick();
+                setState(() => _minus = minus);
+              },
+              child: SizedBox(
+                height: 54,
+                child: Center(
+                  child: Text.rich(
+                    TextSpan(
+                      children: [
+                        TextSpan(
+                          text: minus ? '−' : '+',
+                          style: const TextStyle(fontSize: 26, fontWeight: FontWeight.w800),
                         ),
-                      ),
+                        TextSpan(text: minus ? '  Minus' : '  Plus'),
+                      ],
+                    ),
+                    style: TextStyle(
+                      fontSize: 17,
+                      fontWeight: FontWeight.w700,
+                      color: on ? onTone(minus) : tone(minus),
                     ),
                   ),
-                );
-              },
+                ),
+              ),
             ),
           ),
         ),
-      ],
+      );
+    }
+
+    Widget cell(double? v) {
+      if (v == null) return const Expanded(child: SizedBox(height: 48));
+      final zero = v.abs() < 0.001;
+      final minus = v < 0;
+      final selected = widget.current != null && (widget.current! - v).abs() < 0.001;
+      final fill = selected ? (zero ? c.ink : tone(minus)) : c.field;
+      final digits = selected ? (zero ? c.onInk : onTone(minus)) : c.ink;
+      return Expanded(
+        child: Padding(
+          padding: const EdgeInsets.all(4),
+          child: Semantics(
+            button: true,
+            selected: selected,
+            label: Optics.power(v),
+            excludeSemantics: true,
+            child: Material(
+              color: fill,
+              borderRadius: BorderRadius.circular(12),
+              child: InkWell(
+                borderRadius: BorderRadius.circular(12),
+                onTap: () => _pick(v),
+                child: SizedBox(
+                  height: 48,
+                  child: Center(
+                    child: Text.rich(
+                      TextSpan(
+                        children: [
+                          if (!zero)
+                            TextSpan(
+                              text: minus ? '−' : '+',
+                              style: TextStyle(
+                                color: selected ? digits : tone(minus),
+                                fontWeight: FontWeight.w800,
+                              ),
+                            ),
+                          TextSpan(text: v.abs().toStringAsFixed(2)),
+                        ],
+                      ),
+                      style: TextStyle(
+                        fontSize: 16,
+                        fontWeight: FontWeight.w600,
+                        fontFeatures: tabular,
+                        color: digits,
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+    }
+
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(Space.page - 4, 0, Space.page - 4, Space.xl),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          if (_hasNegative)
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 4),
+              child: Row(children: [signButton(true), const SizedBox(width: 10), signButton(false)]),
+            ),
+          if (_bands > 1)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(4, 12, 4, 0),
+              child: ClaritySegmented<int>(
+                values: [for (var b = 0; b < _bands; b++) b],
+                selected: _band,
+                label: (b) => '${b * _bandSize}–${b == _bands - 1 ? _maxWhole : b * _bandSize + _bandSize - 1}',
+                onChanged: (b) => setState(() => _band = b),
+              ),
+            ),
+          const SizedBox(height: 10),
+          for (final w in wholes)
+            Row(children: [for (var q = 0; q < 4; q++) cell(rows[w]![q])]),
+        ],
+      ),
     );
   }
 
