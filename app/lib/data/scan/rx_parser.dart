@@ -375,8 +375,10 @@ class _Parser {
     _K? expect;
     final order = [_K.sph, _K.cyl, _K.add];
     var next = 0;
+    // What each number is, and whether a label or "x" said so (rather than its place).
+    final picks = <({_K kind, _Tok tok, bool labelled})>[];
     for (final t in toks) {
-      if (t.kind == _K.pd) return; // the rest is the PD
+      if (t.kind == _K.pd) break; // the rest is the PD
       if (const {_K.sph, _K.cyl, _K.axis, _K.add, _K.va}.contains(t.kind)) {
         expect = t.kind;
       } else if (t.kind == _K.x) {
@@ -391,13 +393,36 @@ class _Parser {
                 ? _K
                       .axis // a whole number after the powers is the axis
                 : (next < order.length ? order[next] : null));
+        final labelled = expect != null;
         expect = null;
         if (kind == null) continue;
-        _apply(eye, type, kind, t);
+        picks.add((kind: kind, tok: t, labelled: labelled));
         final i = order.indexOf(kind);
         if (i >= next) next = i + 1;
       }
     }
+    _cylinderAlone(picks);
+    for (final p in picks) {
+      _apply(eye, type, p.kind, p.tok);
+    }
+  }
+
+  /// "R -0.50 DC x 180" or "+1.50 x 45": one power and a written axis is a
+  /// cylinder on a plano sphere, not a sphere (an axis needs a cylinder). Only
+  /// when the axis follows "x" or AXIS, so a stray number can't invent a cylinder,
+  /// and only for a power a cylinder can have.
+  static void _cylinderAlone(List<({_K kind, _Tok tok, bool labelled})> picks) {
+    final powers = picks.where((p) => p.kind == _K.sph || p.kind == _K.cyl).toList();
+    if (powers.length != 1) return;
+    final only = powers.single;
+    if (only.kind != _K.sph || only.labelled) return;
+    if (!picks.any((p) => p.kind == _K.axis && p.labelled)) return;
+    final v = only.tok.value!;
+    if (v == 0 || v.abs() > 6) return;
+    final t = only.tok;
+    final plano = _Tok(_K.number, 'PL', t.left, t.left, t.height, value: 0, decimal: true);
+    picks[picks.indexOf(only)] = (kind: _K.cyl, tok: t, labelled: false);
+    picks.insert(0, (kind: _K.sph, tok: plano, labelled: false));
   }
 
   // ----------------------------------------------------------------- PD

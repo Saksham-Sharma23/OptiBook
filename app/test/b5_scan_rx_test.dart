@@ -125,6 +125,51 @@ R  -1.00 -0.50 x 90'''));
     });
   });
 
+  // T-001: one power with a written axis is a cylinder on a plano sphere.
+  group('Cylinder written alone', () {
+    test('"-0.50 DC x 180" on each eye fills CYL and AXIS with a plano SPH', () {
+      final r = parseRx(slip('R -0.50 DC x 180   L -0.75 DC x 170'));
+      expect([r.right.sph, r.right.cyl, r.right.axis], [0, -0.5, 180]);
+      expect([r.left.sph, r.left.cyl, r.left.axis], [0, -0.75, 170]);
+      expect(r.filled, containsAll(['right.sph', 'right.cyl', 'right.axis', 'left.sph', 'left.cyl', 'left.axis']));
+      expect(r.doubtful, isEmpty);
+    });
+
+    test('a plus cylinder with an axis and an ADD, as on handwritten sheets', () {
+      final r = parseRx(slip('R +1.50 x 45 ADD +2.50'));
+      expect([r.right.sph, r.right.cyl, r.right.axis, r.right.add], [0, 1.5, 45, 2.5]);
+    });
+
+    test('an AXIS label works like "x"', () {
+      final r = parseRx(slip('R -0.50 AXIS 90'));
+      expect([r.right.sph, r.right.cyl, r.right.axis], [0, -0.5, 90]);
+    });
+
+    test('powers that already say what they are stay as they are', () {
+      final both = parseRx(slip('R -1.00 / -0.50 x 90'));
+      expect([both.right.sph, both.right.cyl, both.right.axis], [-1.0, -0.5, 90]);
+
+      final sphere = parseRx(slip('R -1.50 DS'));
+      expect([sphere.right.sph, sphere.right.cyl, sphere.right.axis], [-1.5, null, null]);
+
+      final plano = parseRx(slip('R PL / -0.50 x 180'));
+      expect([plano.right.sph, plano.right.cyl, plano.right.axis], [0, -0.5, 180]);
+
+      final named = parseRx(slip('Right eye:  SPH -0.50  AXIS 180'));
+      expect([named.right.sph, named.right.cyl], [-0.5, null]);
+    });
+
+    test('a stray whole number never turns a sphere into a cylinder', () {
+      final r = parseRx(slip('R -2.00 1'));
+      expect([r.right.sph, r.right.cyl], [-2.0, null]);
+    });
+
+    test('a power too strong for a cylinder is not moved to CYL', () {
+      final r = parseRx(slip('R -8.00 x 90'));
+      expect([r.right.sph, r.right.cyl, r.right.axis], [-8.0, null, null]);
+    });
+  });
+
   group('Tables', () {
     test('SPH CYL AXIS ADD headers with RE / LE rows', () {
       final r = parseRx(slip('''
@@ -188,8 +233,10 @@ N.V.   +2.50                       +2.75'''));
       expect(r.doubtful, containsAll(['Right SPH -1.30', 'Right AXIS 200']));
     });
 
+    // "L -2.00 x 90" is a plano cylinder (T-001, "Cylinder written alone"); a power
+    // named SPH stays a sphere, and its axis means nothing.
     test('an axis without a cylinder is dropped', () {
-      final r = parseRx(slip('L  -2.00  x 90'));
+      final r = parseRx(slip('L  SPH -2.00  AXIS 90'));
       expect(r.left.sph, -2.0);
       expect(r.left.axis, isNull);
       expect(r.filled, isNot(contains('left.axis')));
