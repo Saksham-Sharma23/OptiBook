@@ -65,14 +65,21 @@ class MemoryDatabase {
 
 T? _first<T>(List<T> l) => l.isEmpty ? null : l.first;
 
-/// Search over a whole in-memory list, the same way Firestore does it:
-/// the token must be a keyword, then every typed word must match.
+/// Search over a whole in-memory list, the same way Firestore does it: the pair of
+/// name words if any record holds it, else the longest word; then every typed word
+/// must match.
 List<T> _search<T>(List<T> items, String query, List<String> Function(T) keywordsOf) {
-  final token = searchToken(query);
-  return items.where((x) {
+  final tokens = searchTokens(query);
+  if (tokens.isEmpty) return items.toList();
+  List<T> by(String token) => items.where((x) {
     final k = keywordsOf(x);
-    return token == null || (k.contains(token) && keywordsMatch(k, query));
+    return k.contains(token) && keywordsMatch(k, query);
   }).toList();
+  if (tokens.length == 2) {
+    final paired = items.where((x) => keywordsOf(x).contains(tokens.first)).toList();
+    if (paired.isNotEmpty) return by(tokens.first);
+  }
+  return by(tokens.last);
 }
 
 void _trash(MemoryDatabase db, String collection, String id, Map<String, dynamic> data, String groupId) {

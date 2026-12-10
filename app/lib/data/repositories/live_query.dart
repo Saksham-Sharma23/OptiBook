@@ -225,20 +225,53 @@ class KeywordSearches<T> {
   int get openSearches => _live.length;
 
   Stream<List<T>> search(String query, int limit) {
-    final token = searchToken(query);
-    if (token == null) throw ArgumentError('An empty search has no keyword');
+    final tokens = searchTokens(query);
+    if (tokens.isEmpty) throw ArgumentError('An empty search has no keyword');
     List<T> only(List<T> l) => l.where((x) => _matches(x, query)).toList();
+    // Two name words: the pair first, which only the right people hold. Nothing for
+    // it (a record saved before pairs, or a first word typed in part): the longest
+    // single word, as before.
+    final raw = tokens.length == 1
+        ? _results(tokens.single, limit)
+        : _orElse(_results(tokens.first, limit), () => _results(tokens.last, limit));
+    return raw.map(only);
+  }
 
+  Stream<List<T>> _results(String token, int limit) {
     final reuse = _reusable(token, limit);
-    if (reuse != null) return reuse.stream().map(only);
-
+    if (reuse != null) return reuse.stream();
     final key = '$token|$limit';
-    final results = (_live[key] ??= (
+    return (_live[key] ??= (
       token: token,
       limit: limit,
       results: SharedStream(() => _open(token, limit), onIdle: () => _live.remove(key)),
-    )).results;
-    return results.stream().map(only);
+    )).results.stream();
+  }
+
+  /// [first]'s results while it has any; [fallback]'s while it has none. The fallback
+  /// query is opened only when needed and closed again when [first] finds something.
+  static Stream<List<R>> _orElse<R>(Stream<List<R>> first, Stream<List<R>> Function() fallback) {
+    StreamSubscription<List<R>>? a;
+    StreamSubscription<List<R>>? b;
+    late final StreamController<List<R>> out;
+    out = StreamController<List<R>>(
+      onListen: () {
+        a = first.listen((l) {
+          if (l.isNotEmpty) {
+            b?.cancel();
+            b = null;
+            out.add(l);
+          } else {
+            b ??= fallback().listen(out.add, onError: out.addError);
+          }
+        }, onError: out.addError);
+      },
+      onCancel: () async {
+        await b?.cancel();
+        await a?.cancel();
+      },
+    );
+    return out.stream;
   }
 
   /// An open search whose complete results hold every match for [token]: the same

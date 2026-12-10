@@ -114,43 +114,55 @@ class _CustomersScreenState extends ConsumerState<CustomersScreen> {
                       ? '$count match${count == 1 ? '' : 'es'}'
                       : '${more && total == null ? 'At least ' : ''}$count customer${count == 1 ? '' : 's'}';
                   // Alphabet headings help only in long lists; short lists stay as one group.
-                  final groups = <String, List<Customer>>{};
+                  // Flattened into one entry per heading or row, so the list builds only
+                  // the rows on screen (a long customer list no longer builds them all).
                   final useLetters = list.length > 15 && !searching;
-                  for (final c in list) {
-                    final k = !useLetters ? '' : (c.name.isEmpty ? '#' : c.name[0].toUpperCase());
-                    (groups[k] ??= []).add(c);
+                  final entries = <Object>[(label: countText, top: 22.0)];
+                  String? letter;
+                  for (var i = 0; i < list.length; i++) {
+                    final cu = list[i];
+                    final k = !useLetters ? '' : (cu.name.isEmpty ? '#' : cu.name[0].toUpperCase());
+                    final starts = i == 0 || k != letter;
+                    if (starts && k.isNotEmpty) entries.add((label: k, top: i == 0 ? 4.0 : 18.0));
+                    letter = k;
+                    final next = i + 1 < list.length ? list[i + 1] : null;
+                    final nextKey = next == null || !useLetters
+                        ? ''
+                        : (next.name.isEmpty ? '#' : next.name[0].toUpperCase());
+                    entries.add((customer: cu, first: starts, last: next == null || nextKey != k, n: i));
                   }
-                  var index = 0;
+                  if (more) entries.add(#more);
                   return SliverPadding(
                     padding: const EdgeInsets.symmetric(horizontal: 20),
-                    sliver: SliverList.list(
-                      children: [
-                        ClaritySectionLabel(countText, top: 22),
-                        for (final e in groups.entries) ...[
-                          if (e.key.isNotEmpty) ClaritySectionLabel(e.key, top: index == 0 ? 4 : 18),
+                    sliver: SliverList.builder(
+                      itemCount: entries.length,
+                      itemBuilder: (_, i) => switch (entries[i]) {
+                        (label: final String label, top: final double top) => ClaritySectionLabel(label, top: top),
+                        (customer: final Customer cu, first: final bool first, last: final bool last, n: final int n) =>
                           FadeSlideIn(
-                            index: index++,
-                            child: ClarityGroup(
+                            key: ValueKey(cu.id),
+                            index: n,
+                            child: ClarityGroupSlice(
+                              first: first,
+                              last: last,
                               indent: 74,
-                              children: [for (final c in e.value) _CustomerRow(customer: c, due: dues[c.id])],
+                              child: _CustomerRow(customer: cu, due: dues[cu.id]),
                             ),
                           ),
-                        ],
-                        if (more)
-                          Padding(
-                            padding: const EdgeInsets.only(top: 12),
-                            child: Center(
-                              child: TextButton(
-                                onPressed: () => setState(() => _limit += kPageSize),
-                                style: TextButton.styleFrom(
-                                  foregroundColor: c.accentText,
-                                  textStyle: inter(15, c.accentText, weight: FontWeight.w600),
-                                ),
-                                child: const Text('Show more'),
+                        _ => Padding(
+                          padding: const EdgeInsets.only(top: 12),
+                          child: Center(
+                            child: TextButton(
+                              onPressed: () => setState(() => _limit += kPageSize),
+                              style: TextButton.styleFrom(
+                                foregroundColor: c.accentText,
+                                textStyle: inter(15, c.accentText, weight: FontWeight.w600),
                               ),
+                              child: const Text('Show more'),
                             ),
                           ),
-                      ],
+                        ),
+                      },
                     ),
                   );
                 },

@@ -1,6 +1,8 @@
 import 'dart:async';
 import 'dart:io';
+import 'dart:typed_data';
 
+import 'package:flutter/foundation.dart' show compute;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:path_provider/path_provider.dart';
@@ -109,7 +111,9 @@ Future<void> exportData(BuildContext context, WidgetRef ref) async {
 
   try {
     final export = await collectExport(ref);
-    final xlsx = export.toXlsx();
+    // Making the files is the slow part with years of records: done in a background
+    // isolate, so the "Preparing" spinner keeps turning instead of freezing.
+    final xlsx = await compute(_xlsxOf, export);
     if (choice == 'share') {
       final dir = await getTemporaryDirectory();
       final file = File('${dir.path}/${export.fileStem}.xlsx');
@@ -125,7 +129,7 @@ Future<void> exportData(BuildContext context, WidgetRef ref) async {
       final cloud = ref.read(photoCloudProvider);
       if (!await cloud.isConnected() && !await cloud.connect()) throw const DriveNotConnected();
       await cloud.uploadFile(xlsx, '${export.fileStem}.xlsx', mimeType: _xlsxMime);
-      await cloud.uploadFile(export.toJson(), '${export.fileStem} backup.json', mimeType: _jsonMime);
+      await cloud.uploadFile(await compute(_jsonOf, export), '${export.fileStem} backup.json', mimeType: _jsonMime);
       done();
       if (context.mounted) {
         toast(context, 'Saved to Google Drive: OptiBook / Exports');
@@ -143,3 +147,6 @@ Future<void> exportData(BuildContext context, WidgetRef ref) async {
     });
   }
 }
+
+Uint8List _xlsxOf(ShopExport export) => export.toXlsx();
+Uint8List _jsonOf(ShopExport export) => export.toJson();

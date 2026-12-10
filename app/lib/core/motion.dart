@@ -19,6 +19,10 @@ class Motion {
 
 /// Fades and lifts its child in once, after [index] × stagger.
 /// Only the first few items of a list stagger; the rest appear together.
+///
+/// Only when the list is first shown (scrolled to the top): a lazily built row that
+/// scrolls back into view appears at once, instead of popping in again mid-scroll.
+/// Rows far down a list never animate.
 class FadeSlideIn extends StatefulWidget {
   const FadeSlideIn({super.key, required this.child, this.index = 0, this.offset = 10});
   final Widget child;
@@ -39,7 +43,9 @@ class _FadeSlideInState extends State<FadeSlideIn> with SingleTickerProviderStat
     super.didChangeDependencies();
     if (_started) return;
     _started = true;
-    if (Motion.reduced(context)) {
+    final scroll = Scrollable.maybeOf(context)?.position;
+    final scrolled = scroll != null && scroll.hasPixels && scroll.pixels > 1;
+    if (Motion.reduced(context) || scrolled || widget.index > 12) {
       _c.value = 1;
       return;
     }

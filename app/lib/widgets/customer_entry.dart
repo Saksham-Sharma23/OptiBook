@@ -175,9 +175,15 @@ class _CustomerEntryState extends ConsumerState<CustomerEntry> {
 
   CustomerEntryController get _c => widget.controller;
 
+  /// What the card shows from the controller, besides the text fields (which draw
+  /// themselves): it's rebuilt only when this changes, not on every key press.
+  Object? _shown;
+  Object _view() => (_c.linked, _c.mobileDigits, _hasDetails, _c.gender);
+
   @override
   void initState() {
     super.initState();
+    _shown = _view();
     _c.addListener(_changed);
   }
 
@@ -214,7 +220,11 @@ class _CustomerEntryState extends ConsumerState<CustomerEntry> {
         }
       });
     }
-    if (mounted) setState(() {});
+    final view = _view();
+    if (view != _shown) {
+      _shown = view;
+      if (mounted) setState(() {});
+    }
   }
 
   Future<void> _fromContacts() async {

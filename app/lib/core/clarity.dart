@@ -574,6 +574,36 @@ class ClarityGroup extends StatelessWidget {
   }
 }
 
+/// One row of a [ClarityGroup], drawn on its own: the card's top corners on the
+/// [first] row, its bottom corners on the [last], a hairline above every other row.
+/// Long lists use it so each row is built only when it scrolls into view
+/// (a [ClarityGroup] builds all its rows at once). Looks identical.
+class ClarityGroupSlice extends StatelessWidget {
+  const ClarityGroupSlice({super.key, required this.child, required this.first, required this.last, this.indent = 16});
+  final Widget child;
+  final bool first;
+  final bool last;
+  final double indent;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = Clarity.of(context);
+    const r = Radius.circular(CRadius.card);
+    return Material(
+      color: c.surface,
+      borderRadius: BorderRadius.vertical(top: first ? r : Radius.zero, bottom: last ? r : Radius.zero),
+      clipBehavior: Clip.antiAlias,
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          if (!first) Divider(height: 1, thickness: 1, indent: indent, color: c.hairline),
+          child,
+        ],
+      ),
+    );
+  }
+}
+
 /// Tabular figures, for money and counts.
 const clarityTabular = [FontFeature.tabularFigures()];
 

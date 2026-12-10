@@ -78,6 +78,27 @@ void main() {
       expect(searchToken('Venkataramanarayanan'), 'venkataramanara', reason: 'capped at the stored prefix length');
     });
 
+    // M4: phone numbers as people type them.
+    test('a typed phone number becomes its digits, without +91 or a leading 0', () {
+      expect(queryTerms('+91 98765 43210'), ['9876543210']);
+      expect(queryTerms('098765 43210'), ['9876543210']);
+      expect(queryTerms('98765-43210'), ['9876543210']);
+      expect(queryTerms('(98765) 432'), ['98765432']);
+      expect(queryTerms('98765'), ['98765']);
+      expect(queryTerms('2024-0042'), ['2024-0042'], reason: 'a bill number with a digit prefix stays whole');
+    });
+
+    // M4: two name words are looked up as a pair, so a common surname can't hide anyone.
+    test('the first name word is stored paired with each other word, both ways round', () {
+      final k = searchKeywords(names: ['Ramesh Kumar']);
+      expect(k, containsAll(['ramesh k', 'ramesh kum', 'ramesh kumar', 'kumar r', 'kumar ramesh']));
+      expect(searchKeywords(names: ['Priya']).where((w) => w.contains(' ')), isEmpty);
+      expect(searchTokens('Ramesh Kumar'), ['ramesh kumar', 'ramesh'], reason: 'then the longest word, as before');
+      expect(searchTokens('ram k'), ['ram k', 'ram']);
+      expect(searchTokens('ramesh'), ['ramesh']);
+      expect(searchTokens('ram 98765'), ['98765'], reason: 'a number is not paired');
+    });
+
     test('work for Hindi names and stay within the rules limit', () {
       final hindi = searchKeywords(names: ['राम कुमार']);
       expect(keywordsMatch(hindi, 'राम'), isTrue);
@@ -115,6 +136,29 @@ void main() {
       expect((await customers.search('kumar ram').first).map((c) => c.name), ['Ramesh Kumar']);
       expect(await customers.search('kumar sharma').first, isEmpty);
       expect(await customers.count(), 61);
+    });
+
+    // M4: "Ram Kumar" used to be missed when more than 50 Kumars came first.
+    test('two name words find the person however many share the surname', () async {
+      for (var i = 0; i < 60; i++) {
+        await add('Aa${i.toString().padLeft(2, '0')} Kumar', '91000000${i.toString().padLeft(2, '0')}');
+      }
+      await add('Ram Kumar', '9876543210');
+      await settle();
+      expect((await customers.search('ram kumar').first).map((c) => c.name), ['Ram Kumar']);
+      expect((await customers.search('kumar ram').first).map((c) => c.name), ['Ram Kumar']);
+      expect((await customers.search('ram k').first).map((c) => c.name), ['Ram Kumar']);
+      expect((await customers.search('+91 98765 43210').first).map((c) => c.name), ['Ram Kumar']);
+    });
+
+    test('a record saved before name pairs is still found by two words', () async {
+      final old = searchKeywords(names: ['Sita Devi'], mobiles: ['9812345678']).where((k) => !k.contains(' '));
+      await db.doc('shops/shopA/customers/old1').set({
+        ...Customer(id: '', name: 'Sita Devi', mobile: '9812345678', createdAt: DateTime(2026)).toMap(),
+        'keywords': old.toList(),
+      });
+      await settle();
+      expect((await customers.search('sita devi').first).map((c) => c.name), ['Sita Devi']);
     });
 
     test('finds bills and prescriptions by number or customer, and follows a rename', () async {

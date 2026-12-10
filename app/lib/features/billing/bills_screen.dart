@@ -175,33 +175,48 @@ class _BillsScreenState extends ConsumerState<BillsScreen> {
                       ),
                     );
                   }
+                  // One entry per date heading or bill, so only the rows on screen are built.
                   final sections = _byDate(shown);
+                  final entries = <Object>[];
+                  var n = 0;
+                  for (var i = 0; i < sections.length; i++) {
+                    entries.add((label: sections[i].title, top: i == 0 ? 22.0 : 18.0));
+                    final bills = sections[i].bills;
+                    for (var j = 0; j < bills.length; j++) {
+                      entries.add((bill: bills[j], first: j == 0, last: j == bills.length - 1, n: n++));
+                    }
+                  }
+                  if (more) entries.add(#more);
                   return SliverPadding(
                     padding: const EdgeInsets.symmetric(horizontal: 20),
-                    sliver: SliverList.list(
-                      children: [
-                        for (var i = 0; i < sections.length; i++) ...[
-                          ClaritySectionLabel(sections[i].title, top: i == 0 ? 22 : 18),
+                    sliver: SliverList.builder(
+                      itemCount: entries.length,
+                      itemBuilder: (_, i) => switch (entries[i]) {
+                        (label: final String label, top: final double top) => ClaritySectionLabel(label, top: top),
+                        (bill: final Bill b, first: final bool first, last: final bool last, n: final int n) =>
                           FadeSlideIn(
-                            index: i,
-                            child: ClarityGroup(children: [for (final b in sections[i].bills) _BillLine(bill: b)]),
-                          ),
-                        ],
-                        if (more)
-                          Padding(
-                            padding: const EdgeInsets.only(top: 12),
-                            child: Center(
-                              child: TextButton(
-                                onPressed: () => setState(() => _limit += kPageSize),
-                                style: TextButton.styleFrom(
-                                  foregroundColor: c.accentText,
-                                  textStyle: inter(15, c.accentText, weight: FontWeight.w600),
-                                ),
-                                child: const Text('Show more'),
-                              ),
+                            key: ValueKey(b.id),
+                            index: n,
+                            child: ClarityGroupSlice(
+                              first: first,
+                              last: last,
+                              child: _BillLine(bill: b),
                             ),
                           ),
-                      ],
+                        _ => Padding(
+                          padding: const EdgeInsets.only(top: 12),
+                          child: Center(
+                            child: TextButton(
+                              onPressed: () => setState(() => _limit += kPageSize),
+                              style: TextButton.styleFrom(
+                                foregroundColor: c.accentText,
+                                textStyle: inter(15, c.accentText, weight: FontWeight.w600),
+                              ),
+                              child: const Text('Show more'),
+                            ),
+                          ),
+                        ),
+                      },
                     ),
                   );
                 },

@@ -1,5 +1,6 @@
 import 'dart:typed_data';
 
+import 'package:flutter/foundation.dart' show compute;
 import 'package:flutter/services.dart' show rootBundle;
 import 'package:pdf/pdf.dart';
 import 'package:pdf/widgets.dart' as pw;
@@ -15,14 +16,16 @@ const _light = PdfColor.fromInt(0xFFEFF5FB);
 const _green = PdfColor.fromInt(0xFF1E7A46);
 const _red = PdfColor.fromInt(0xFFB42318);
 
-/// The PDF fonts (regular, semi-bold, bold), loaded and parsed once per app run:
-/// every bill after the first is made without reading them again.
-Future<(pw.Font, pw.Font, pw.Font)>? _fontCache;
+typedef _FontFiles = (ByteData regular, ByteData semiBold, ByteData bold);
 
-Future<(pw.Font, pw.Font, pw.Font)> _fonts() {
+/// The PDF fonts' files (regular, semi-bold, bold), read from the app once per run:
+/// every bill after the first is made without reading them again.
+Future<_FontFiles>? _fontCache;
+
+Future<_FontFiles> _fontFiles() {
   final cached = _fontCache;
   if (cached != null) return cached;
-  Future<pw.Font> load(String weight) async => pw.Font.ttf(await rootBundle.load('assets/fonts/Inter-$weight.ttf'));
+  Future<ByteData> load(String weight) => rootBundle.load('assets/fonts/Inter-$weight.ttf');
   final fonts = (load('400'), load('600'), load('700')).wait;
   _fontCache = fonts;
   // A failed load (it shouldn't happen) is tried again next time instead of being kept.
@@ -33,8 +36,19 @@ Future<(pw.Font, pw.Font, pw.Font)> _fonts() {
 /// Builds the customer's bill as a PDF (A5, fits phones and printers). Before
 /// the order is delivered it's headed ORDER (what was ordered, the advance and
 /// the balance due on delivery); after, BILL, stamped PAID, PARTLY PAID or UNPAID.
+///
+/// Laid out and written in a background isolate, so the screen never freezes while
+/// it's made. Only the font files are read here: the app's assets can't be read there.
 Future<Uint8List> buildBillPdf(Bill bill, ShopSettings shop, {Prescription? rx}) async {
-  final (base, semi, bolder) = await _fonts();
+  final fonts = await _fontFiles();
+  return compute(_buildBillPdf, (bill: bill, shop: shop, rx: rx, fonts: fonts));
+}
+
+Future<Uint8List> _buildBillPdf(({Bill bill, ShopSettings shop, Prescription? rx, _FontFiles fonts}) a) {
+  final (bill, shop, rx) = (a.bill, a.shop, a.rx);
+  final base = pw.Font.ttf(a.fonts.$1);
+  final semi = pw.Font.ttf(a.fonts.$2);
+  final bolder = pw.Font.ttf(a.fonts.$3);
   final doc = pw.Document(
     title: bill.billNo,
     author: shop.name,

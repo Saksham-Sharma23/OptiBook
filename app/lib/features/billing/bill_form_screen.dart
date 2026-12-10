@@ -201,12 +201,15 @@ class _BillFormScreenState extends ConsumerState<BillFormScreen> {
     'power': [_power.name, _rxPick, _right.toMap(), _left.toMap(), _source.name, _ipd.text.trim(), _photos],
   });
 
+  /// Rebuilds the form only when a different customer is linked: their saved
+  /// prescriptions and earlier dues depend on it. Typing a name or number changes
+  /// nothing else here (the customer card redraws itself), so the whole form,
+  /// power grid and items included, no longer rebuilds on every key press.
   void _customerChanged() {
     final id = _entry.linked?.id;
-    if (id != _linkedId) {
-      _linkedId = id;
-      _rxPick = null; // a prescription belongs to one customer
-    }
+    if (id == _linkedId) return;
+    _linkedId = id;
+    _rxPick = null; // a prescription belongs to one customer
     if (mounted) setState(() {});
   }
 
