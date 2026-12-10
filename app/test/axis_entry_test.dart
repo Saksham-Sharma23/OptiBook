@@ -114,6 +114,7 @@ void main() {
     await openRxForm(tester);
     await setCyl(tester, 'Right', '-0.75');
     await openAxis(tester, 'Right');
+    expect(find.text('Drag the dial, or tap the box to type'), findsOneWidget, reason: 'the box says it can be typed in');
     await tester.enterText(find.byType(TextField), '200');
     await tester.pumpAndSettle();
     expect(find.text('Between 1 and 180'), findsOneWidget);

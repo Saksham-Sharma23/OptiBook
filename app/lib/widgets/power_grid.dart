@@ -798,6 +798,14 @@ class _AxisPickerState extends State<_AxisPicker> {
                   _dialView(c, value),
                   const SizedBox(height: 4),
                   _readout(context, c),
+                  Padding(
+                    padding: const EdgeInsets.only(top: 6),
+                    child: Text(
+                      'Drag the dial, or tap the box to type',
+                      textAlign: TextAlign.center,
+                      style: TextStyle(fontSize: 13, color: c.secondary),
+                    ),
+                  ),
                   if (_problem != null)
                     Padding(
                       padding: const EdgeInsets.only(top: 4),
@@ -906,9 +914,19 @@ class _AxisPickerState extends State<_AxisPicker> {
               suffixText: '°',
               isDense: true,
               filled: true,
-              fillColor: c.field,
-              contentPadding: const EdgeInsets.symmetric(vertical: 10),
-              border: OutlineInputBorder(borderRadius: BorderRadius.circular(12), borderSide: BorderSide.none),
+              fillColor: c.surface,
+              contentPadding: const EdgeInsets.fromLTRB(30, 10, 0, 10),
+              // Looks like a box to type in: an outline and a keyboard.
+              suffixIcon: Icon(Icons.keyboard_alt_outlined, size: 20, color: c.accentText),
+              suffixIconConstraints: const BoxConstraints(minWidth: 34),
+              enabledBorder: OutlineInputBorder(
+                borderRadius: BorderRadius.circular(12),
+                borderSide: BorderSide(color: c.accent.withValues(alpha: 0.55), width: 1.5),
+              ),
+              focusedBorder: OutlineInputBorder(
+                borderRadius: BorderRadius.circular(12),
+                borderSide: BorderSide(color: c.accent, width: 2),
+              ),
             ),
             onChanged: _typedChanged,
             onSubmitted: (_) {
