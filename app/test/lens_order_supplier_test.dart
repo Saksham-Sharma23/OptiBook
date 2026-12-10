@@ -154,7 +154,7 @@ void main() {
     });
   });
 
-  test('a vision-only prescription gives a message with no power line (T-002 QA-1 evidence)', () {
+  test('a vision-only prescription gives a message with no power line (T-002 QA-2 evidence)', () {
     final m = lensOrderMessage(
       orderNo: 'INV-0003',
       lenses: const ['Anti-glare lens'],
@@ -162,6 +162,51 @@ void main() {
       left: const EyePower(va: '6/9'),
     );
     expect(m, 'Lens order · INV-0003\nAnti-glare lens\n');
+  });
+
+  group('AC3: the order-page note and Reading lenses (T-002 QA-1, P2)', () {
+    // What the order page shows today, for the two prescriptions the review found.
+    test('the note is worked out from the distance power only', () {
+      expect(lensOrderNote(p(-1, 0.5, 90, 2), const EyePower()), 'R orders as -0.50 / -0.50 × 180, fit at 180°');
+      expect(lensOrderNote(p(-1, -0.5, 90, 2), const EyePower()), isNull);
+      // ...while Reading lenses for the same prescriptions go as:
+      expect(
+        lensOrderMessage(
+          orderNo: 'X',
+          lenses: const [],
+          right: p(-1, 0.5, 90, 2),
+          left: const EyePower(),
+          mode: LensOrderFor.reading,
+        ),
+        endsWith('R: +1.00 / +0.50 × 90'),
+      );
+      expect(
+        lensOrderMessage(
+          orderNo: 'X',
+          lenses: const [],
+          right: p(-1, -0.5, 90, 2),
+          left: const EyePower(),
+          mode: LensOrderFor.reading,
+        ),
+        endsWith('R: +0.50 / +0.50 × 180'),
+      );
+    });
+
+    test(
+      'with an ADD, the note never gives a fit axis that contradicts the Reading lens, and flags a transposed Reading lens',
+      () {
+        // R -1.00 / +0.50 x 90 ADD +2.00: Reading lens goes at 90 as written, so an
+        // unqualified "fit at 180°" is wrong for it.
+        final a = lensOrderNote(p(-1, 0.5, 90, 2), const EyePower());
+        expect(a, anyOf(isNull, isNot(contains('fit at 180°'))), reason: 'unqualified fit axis is 90° off for Reading');
+        // R -1.00 / -0.50 x 90 ADD +2.00: Reading lens goes transposed (+0.50 / +0.50 x 180).
+        final b = lensOrderNote(p(-1, -0.5, 90, 2), const EyePower());
+        expect(b, isNotNull, reason: 'a transposed Reading lens needs a note');
+      },
+      skip:
+          'T-002 QA-1 (P2): the order-page note uses the distance form only; for Reading lenses it can give '
+          'an axis 90° off or no note at all',
+    );
   });
 
   group('AC5: what the lenses are for', () {
@@ -310,7 +355,7 @@ void main() {
           reason: 'only vision was recorded: there is no power to order, the message would hold no lens line',
         );
       },
-      skip: true, // T-002 QA-1 (P3): the button shows for a vision-only prescription and the message has no power line
+      skip: true, // T-002 QA-2 (P3): the button shows for a vision-only prescription and the message has no power line
     );
 
     testWidgets('AC4: the sheet message has the order number, lens items only, no prices, no customer', (tester) async {
@@ -458,11 +503,19 @@ void main() {
       await tester.pumpAndSettle();
     }
 
+    /// Picks an axis. Works with today's picker (one tap on the value) and with the
+    /// T-005 dial picker (the value sets the dial, then "Use N°" picks it).
     Future<void> axis(WidgetTester tester, String eye, String value) async {
       await tester.tap(find.bySemanticsLabel(RegExp('^$eye axis')));
       await tester.pumpAndSettle();
-      await tester.tap(find.text(value));
+      final asText = find.text(value);
+      await tester.tap(asText.evaluate().isNotEmpty ? asText.first : find.bySemanticsLabel(value).first);
       await tester.pumpAndSettle();
+      final use = find.text('Use $value');
+      if (use.evaluate().isNotEmpty) {
+        await tester.tap(use);
+        await tester.pumpAndSettle();
+      }
     }
 
     Future<void> openCalculator(WidgetTester tester) async {
