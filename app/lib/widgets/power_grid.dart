@@ -876,23 +876,27 @@ class _AxisPickerState extends State<_AxisPicker> {
   /// The axis as a number. Tap it to type; the keyboard's Done only hides the
   /// keyboard ("Use" picks).
   Widget _readout(Clarity c) {
+    final number = TextStyle(fontSize: 26, fontWeight: FontWeight.w700, fontFeatures: tabular, color: c.ink);
     return TextField(
       controller: _typed,
-      textAlign: TextAlign.center,
+      // Right-aligned, so the number and its ° read together: "175°".
+      textAlign: TextAlign.end,
       keyboardType: TextInputType.number,
       textInputAction: TextInputAction.done,
       inputFormatters: [FilteringTextInputFormatter.digitsOnly, LengthLimitingTextInputFormatter(3)],
-      style: TextStyle(fontSize: 26, fontWeight: FontWeight.w700, fontFeatures: tabular, color: c.ink),
+      style: number,
       decoration: InputDecoration(
         hintText: 'Type',
+        hintStyle: TextStyle(fontSize: 18, color: c.secondary),
         suffixText: '°',
+        suffixStyle: number,
         isDense: true,
         filled: true,
         fillColor: c.surface,
-        contentPadding: const EdgeInsets.fromLTRB(16, 12, 0, 12),
+        contentPadding: const EdgeInsets.fromLTRB(0, 12, 14, 12),
         // Looks like a box to type in: an outline and a keyboard.
-        suffixIcon: Icon(Icons.keyboard_alt_outlined, size: 20, color: c.accentText),
-        suffixIconConstraints: const BoxConstraints(minWidth: 36),
+        prefixIcon: Icon(Icons.keyboard_alt_outlined, size: 22, color: c.accentText),
+        prefixIconConstraints: const BoxConstraints(minWidth: 46),
         enabledBorder: OutlineInputBorder(
           borderRadius: BorderRadius.circular(14),
           borderSide: BorderSide(color: c.accent.withValues(alpha: 0.55), width: 1.5),
