@@ -7,8 +7,8 @@ import 'package:optibook/widgets/power_grid.dart' show mirrorAxis;
 import 'support/test_app.dart';
 
 // T-005: the AXIS picker on one screen: a protractor dial (any degree), −5 −1 +1 +5,
-// typing in the same box, Use; and one-tap picks: every 5° and the other eye's
-// axis as Same / Mirror.
+// typing in the same box, quick picks (every 5°, the other eye's axis as Same /
+// Mirror) that set the dial, and "Use", the only thing that closes the sheet.
 void main() {
   test('the mirror of an axis is 180 minus it; 90 and 180 mirror to themselves', () {
     expect(mirrorAxis(175), 5);
@@ -125,10 +125,13 @@ void main() {
     expect(find.bySemanticsLabel('Axis dial, 133°'), findsOneWidget);
     await tester.testTextInput.receiveAction(TextInputAction.done);
     await tester.pumpAndSettle();
-    expect(find.text('133°'), findsOneWidget, reason: 'Done on the keyboard picks it');
+    expect(dial(), findsOneWidget, reason: 'Done only hides the keyboard');
+    await tester.tap(find.text('Use 133°'));
+    await tester.pumpAndSettle();
+    expect(find.text('133°'), findsOneWidget);
   });
 
-  testWidgets('every 5° is one tap: Ends in ·0 or ·5', (tester) async {
+  testWidgets('every 5° is a quick pick, Ends in ·0 or ·5; it sets the dial and Use picks it', (tester) async {
     await openRxForm(tester);
     await setCyl(tester, 'Right', '-0.75');
     await openAxis(tester, 'Right');
@@ -140,6 +143,10 @@ void main() {
     expect(find.bySemanticsLabel('180°'), findsNothing);
     await tester.ensureVisible(find.bySemanticsLabel('175°'));
     await tapLabel(tester, '175°');
+    expect(dial(), findsOneWidget, reason: 'a quick pick doesn’t close the sheet');
+    expect(readout(tester), '175');
+    await tester.tap(find.text('Use 175°'));
+    await tester.pumpAndSettle();
     expect(find.text('175°'), findsOneWidget);
 
     await openAxis(tester, 'Right');
@@ -162,6 +169,9 @@ void main() {
     expect(find.bySemanticsLabel('Same 175°'), findsOneWidget);
     await tester.ensureVisible(find.bySemanticsLabel('Mirror 5°'));
     await tapLabel(tester, 'Mirror 5°');
+    expect(readout(tester), '5');
+    await tester.tap(find.text('Use 5°'));
+    await tester.pumpAndSettle();
     expect(find.text('5°'), findsOneWidget, reason: 'left eye mirrored to 5°');
     expect(find.text('175°'), findsOneWidget, reason: 'right eye unchanged');
   });
@@ -172,9 +182,29 @@ void main() {
     await openAxis(tester, 'Right');
     await tester.ensureVisible(find.bySemanticsLabel('180°'));
     await tapLabel(tester, '180°');
+    await tester.tap(find.text('Use 180°'));
+    await tester.pumpAndSettle();
     await setCyl(tester, 'Left', '-0.50');
     await openAxis(tester, 'Left');
     expect(find.bySemanticsLabel('Same 180°'), findsOneWidget);
     expect(find.bySemanticsLabel(RegExp('^Mirror')), findsNothing);
+  });
+
+  testWidgets('a wrong quick pick is fixed by another tap; nothing is saved until Use', (tester) async {
+    await openRxForm(tester);
+    await setCyl(tester, 'Right', '-0.75');
+    await openAxis(tester, 'Right');
+    await tester.ensureVisible(find.bySemanticsLabel('170°'));
+    await tapLabel(tester, '170°');
+    await tapLabel(tester, '160°');
+    expect(readout(tester), '160');
+    expect(find.bySemanticsLabel('Axis dial, 160°'), findsOneWidget);
+    expect(tester.getSemantics(find.bySemanticsLabel('160°')), isSemantics(isSelected: true));
+    expect(tester.getSemantics(find.bySemanticsLabel('170°')), isSemantics(isSelected: false));
+
+    await tester.tapAt(const Offset(20, 20)); // close without Use
+    await tester.pumpAndSettle();
+    expect(find.text('160°'), findsNothing, reason: 'closing without Use saves nothing');
+    expect(find.text('170°'), findsNothing);
   });
 }

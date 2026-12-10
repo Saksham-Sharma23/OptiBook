@@ -796,33 +796,37 @@ class _AxisPickerState extends State<_AxisPicker> {
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
                   _dialView(c, value),
-                  const SizedBox(height: 4),
-                  _readout(context, c),
+                  const SizedBox(height: 6),
+                  // The number (tap to type) and the only button that closes the sheet.
+                  Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 4),
+                    child: Row(
+                      children: [
+                        Expanded(child: _readout(c)),
+                        const SizedBox(width: 10),
+                        Expanded(
+                          child: ClarityButton(
+                            label: value == null ? 'Use' : 'Use $value°',
+                            onPressed: value == null || _problem != null ? null : () => _pick(value),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
                   Padding(
                     padding: const EdgeInsets.only(top: 6),
                     child: Text(
-                      'Drag the dial, or tap the box to type',
+                      _problem ?? 'Drag the dial, or tap the box to type',
                       textAlign: TextAlign.center,
-                      style: TextStyle(fontSize: 13, color: c.secondary),
-                    ),
-                  ),
-                  if (_problem != null)
-                    Padding(
-                      padding: const EdgeInsets.only(top: 4),
-                      child: Text(
-                        _problem!,
-                        textAlign: TextAlign.center,
-                        style: TextStyle(fontSize: 13, color: c.waiting, fontWeight: FontWeight.w500),
+                      style: TextStyle(
+                        fontSize: 13,
+                        color: _problem == null ? c.secondary : c.waiting,
+                        fontWeight: _problem == null ? FontWeight.w400 : FontWeight.w600,
                       ),
                     ),
-                  const SizedBox(height: 12),
-                  Padding(
-                    padding: const EdgeInsets.symmetric(horizontal: 4),
-                    child: ClarityButton(
-                      label: value == null ? 'Use' : 'Use $value°',
-                      onPressed: value == null || _problem != null ? null : () => _pick(value),
-                    ),
                   ),
+                  const SizedBox(height: 10),
+                  _nudges(c),
                   ..._quickPicks(c),
                 ],
               ),
@@ -841,7 +845,7 @@ class _AxisPickerState extends State<_AxisPicker> {
       hint: 'Drag along the half-circle to set the axis',
       child: LayoutBuilder(
         builder: (context, box) {
-          final size = Size(box.maxWidth, 176);
+          final size = Size(box.maxWidth, 150);
           return RawGestureDetector(
             gestures: {
               EagerGestureRecognizer: GestureRecognizerFactoryWithHandlers<EagerGestureRecognizer>(
@@ -869,87 +873,84 @@ class _AxisPickerState extends State<_AxisPicker> {
     );
   }
 
-  /// −5 −1 [ the value, tap to type ] +1 +5.
-  Widget _readout(BuildContext context, Clarity c) {
-    Widget nudge(int by) => Semantics(
-      button: true,
-      label: by < 0 ? 'Axis minus ${-by}' : 'Axis plus $by',
-      excludeSemantics: true,
-      child: Material(
-        color: c.field,
-        borderRadius: BorderRadius.circular(12),
-        child: InkWell(
-          borderRadius: BorderRadius.circular(12),
-          onTap: () => _nudge(by),
-          child: SizedBox(
-            width: 50,
-            height: 50,
-            child: Center(
-              child: Text(
-                by < 0 ? '−${-by}' : '+$by',
-                style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700, fontFeatures: tabular, color: c.ink),
+  /// The axis as a number. Tap it to type; the keyboard's Done only hides the
+  /// keyboard ("Use" picks).
+  Widget _readout(Clarity c) {
+    return TextField(
+      controller: _typed,
+      textAlign: TextAlign.center,
+      keyboardType: TextInputType.number,
+      textInputAction: TextInputAction.done,
+      inputFormatters: [FilteringTextInputFormatter.digitsOnly, LengthLimitingTextInputFormatter(3)],
+      style: TextStyle(fontSize: 26, fontWeight: FontWeight.w700, fontFeatures: tabular, color: c.ink),
+      decoration: InputDecoration(
+        hintText: 'Type',
+        suffixText: '°',
+        isDense: true,
+        filled: true,
+        fillColor: c.surface,
+        contentPadding: const EdgeInsets.fromLTRB(16, 12, 0, 12),
+        // Looks like a box to type in: an outline and a keyboard.
+        suffixIcon: Icon(Icons.keyboard_alt_outlined, size: 20, color: c.accentText),
+        suffixIconConstraints: const BoxConstraints(minWidth: 36),
+        enabledBorder: OutlineInputBorder(
+          borderRadius: BorderRadius.circular(14),
+          borderSide: BorderSide(color: c.accent.withValues(alpha: 0.55), width: 1.5),
+        ),
+        focusedBorder: OutlineInputBorder(
+          borderRadius: BorderRadius.circular(14),
+          borderSide: BorderSide(color: c.accent, width: 2),
+        ),
+      ),
+      onChanged: _typedChanged,
+    );
+  }
+
+  /// −5 −1 +1 +5, to land on an exact degree after the dial.
+  Widget _nudges(Clarity c) {
+    Widget nudge(int by) => Expanded(
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 4),
+        child: Semantics(
+          button: true,
+          label: by < 0 ? 'Axis minus ${-by}' : 'Axis plus $by',
+          excludeSemantics: true,
+          child: Material(
+            color: c.field,
+            borderRadius: BorderRadius.circular(12),
+            child: InkWell(
+              borderRadius: BorderRadius.circular(12),
+              onTap: () => _nudge(by),
+              child: SizedBox(
+                height: 46,
+                child: Center(
+                  child: Text(
+                    by < 0 ? '−${-by}' : '+$by',
+                    style: TextStyle(fontSize: 17, fontWeight: FontWeight.w700, fontFeatures: tabular, color: c.ink),
+                  ),
+                ),
               ),
             ),
           ),
         ),
       ),
     );
-
-    return Row(
-      children: [
-        nudge(-5),
-        const SizedBox(width: 6),
-        nudge(-1),
-        const SizedBox(width: 8),
-        Expanded(
-          child: TextField(
-            controller: _typed,
-            textAlign: TextAlign.center,
-            keyboardType: TextInputType.number,
-            textInputAction: TextInputAction.done,
-            inputFormatters: [FilteringTextInputFormatter.digitsOnly, LengthLimitingTextInputFormatter(3)],
-            style: TextStyle(fontSize: 28, fontWeight: FontWeight.w700, fontFeatures: tabular, color: c.ink),
-            decoration: InputDecoration(
-              hintText: 'Type',
-              suffixText: '°',
-              isDense: true,
-              filled: true,
-              fillColor: c.surface,
-              contentPadding: const EdgeInsets.fromLTRB(30, 10, 0, 10),
-              // Looks like a box to type in: an outline and a keyboard.
-              suffixIcon: Icon(Icons.keyboard_alt_outlined, size: 20, color: c.accentText),
-              suffixIconConstraints: const BoxConstraints(minWidth: 34),
-              enabledBorder: OutlineInputBorder(
-                borderRadius: BorderRadius.circular(12),
-                borderSide: BorderSide(color: c.accent.withValues(alpha: 0.55), width: 1.5),
-              ),
-              focusedBorder: OutlineInputBorder(
-                borderRadius: BorderRadius.circular(12),
-                borderSide: BorderSide(color: c.accent, width: 2),
-              ),
-            ),
-            onChanged: _typedChanged,
-            onSubmitted: (_) {
-              final v = _value;
-              if (v != null && _problem == null) _pick(v);
-            },
-          ),
-        ),
-        const SizedBox(width: 8),
-        nudge(1),
-        const SizedBox(width: 6),
-        nudge(5),
-      ],
-    );
+    return Row(children: [nudge(-5), nudge(-1), nudge(1), nudge(5)]);
   }
 
-  /// One-tap picks that close at once: the other eye's axis, and every 5°.
+  /// Quick picks: the other eye's axis, and every 5°. They set the dial; only
+  /// "Use" closes, so a slip of the finger is easy to fix.
   List<Widget> _quickPicks(Clarity c) {
     final values = [for (var a = _fives ? 5 : 10; a <= 180; a += 10) a];
     final other = widget.suggest;
 
+    void choose(int a) {
+      FocusScope.of(context).unfocus();
+      _set(a);
+    }
+
     Widget button(int a) {
-      final selected = widget.current == a;
+      final selected = _value == a;
       final fg = selected ? c.onAccent : c.ink;
       return Expanded(
         child: Padding(
@@ -964,9 +965,9 @@ class _AxisPickerState extends State<_AxisPicker> {
               borderRadius: BorderRadius.circular(12),
               child: InkWell(
                 borderRadius: BorderRadius.circular(12),
-                onTap: () => _pick(a),
+                onTap: () => choose(a),
                 child: SizedBox(
-                  height: 50,
+                  height: 46,
                   child: Column(
                     mainAxisAlignment: MainAxisAlignment.center,
                     children: [
@@ -1001,9 +1002,9 @@ class _AxisPickerState extends State<_AxisPicker> {
             borderRadius: BorderRadius.circular(12),
             child: InkWell(
               borderRadius: BorderRadius.circular(12),
-              onTap: () => _pick(a),
+              onTap: () => choose(a),
               child: SizedBox(
-                height: 46,
+                height: 44,
                 child: Center(
                   child: Text(
                     label,
@@ -1025,7 +1026,7 @@ class _AxisPickerState extends State<_AxisPicker> {
     return [
       if (other != null && widget.otherEye != null) ...[
         Padding(
-          padding: const EdgeInsets.fromLTRB(8, 16, 8, 8),
+          padding: const EdgeInsets.fromLTRB(8, 12, 8, 6),
           child: Text(
             '${widget.otherEye} eye is $other°',
             style: TextStyle(fontSize: 13.5, color: c.secondary, fontWeight: FontWeight.w500),
@@ -1039,7 +1040,7 @@ class _AxisPickerState extends State<_AxisPicker> {
         ),
       ],
       Padding(
-        padding: const EdgeInsets.fromLTRB(4, 16, 4, 6),
+        padding: const EdgeInsets.fromLTRB(4, 12, 4, 4),
         child: ClaritySegmented<bool>(
           values: const [false, true],
           selected: _fives,
