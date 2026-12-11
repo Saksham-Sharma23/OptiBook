@@ -375,7 +375,7 @@ class _ShopStore {
             ...audit,
           });
         },
-    ], 'Updating older records');
+    ], 'Updating older records', size: kUpgradeWriteBatch);
     return q.docs.length;
   }
 }

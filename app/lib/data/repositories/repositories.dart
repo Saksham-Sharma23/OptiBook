@@ -26,8 +26,14 @@ const kPageSize = 50;
 /// Most results a search returns.
 const kSearchLimit = 50;
 
-/// Records upgraded per call of `upgradeOldRecords` (one batch).
+/// Records found per call of `upgradeOldRecords`.
 const kUpgradeBatch = 400;
+
+/// Records written per batch when upgrading. Small on purpose: every write's security
+/// check reads the caller's membership, Firestore allows few such reads per batch, and
+/// one record the rules refuse fails its whole batch. One big batch of old records was
+/// refused on the dev project, while the same records one by one were accepted.
+const kUpgradeWriteBatch = 10;
 
 /// Most open orders listed (see [BillRepository.watchOpenOrders]).
 const kMaxOpenOrders = 500;
