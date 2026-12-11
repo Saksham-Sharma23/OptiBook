@@ -718,8 +718,9 @@ class _AxisPicker extends StatefulWidget {
 
 class _AxisPickerState extends State<_AxisPicker> {
   /// The axis on the dial: dragged, nudged or typed. Picked with "Use".
-  late int? _value = widget.current;
-  late final _typed = TextEditingController(text: widget.current?.toString() ?? '');
+  /// 0 is written 180 (an old record may hold 0, which the rules allow).
+  late int? _value = widget.current == 0 ? 180 : widget.current;
+  late final _typed = TextEditingController(text: _value?.toString() ?? '');
   String? _problem;
 
   /// 180° is horizontal: drawn to the right end when the finger took it there.
@@ -753,7 +754,7 @@ class _AxisPickerState extends State<_AxisPicker> {
       }
       return;
     }
-    if (v % 5 == 0) Motion.tick(); // a click at every 5°, like a ruler
+    if (_passesMark(_value, v)) Motion.tick(); // a click at every 5° passed, like a ruler
     setState(() {
       _value = v;
       _problem = null;
@@ -762,6 +763,18 @@ class _AxisPickerState extends State<_AxisPicker> {
         _typed.selection = TextSelection.collapsed(offset: _typed.text.length);
       }
     });
+  }
+
+  /// Whether moving the dial from [from] to [to] reaches or passes a 5° mark: a fast
+  /// finger jumps several degrees between touch events and must still click. A jump
+  /// across the ends (180 → 1) or a quick pick clicks only if it lands on a mark.
+  static bool _passesMark(int? from, int to) {
+    if (from == null || (to - from).abs() > 90) return to % 5 == 0;
+    final step = to > from ? 1 : -1;
+    for (var x = from + step; x != to + step; x += step) {
+      if (x % 5 == 0) return true;
+    }
+    return false;
   }
 
   /// The axis under a finger at [local] on the dial of [size], 1–180. Past
@@ -775,7 +788,7 @@ class _AxisPickerState extends State<_AxisPicker> {
     }
     final deg = (math.atan2(-d.dy, d.dx) * 180 / math.pi).round();
     if (deg <= 0) {
-      _set(180, endRight: true); // 0° is written 180
+      _set(180, endRight: d.dx > 0); // 0° is written 180; on the base line, the finger's side
     } else {
       _set(deg);
     }

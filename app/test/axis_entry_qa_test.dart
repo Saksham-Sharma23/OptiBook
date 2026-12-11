@@ -411,8 +411,7 @@ void main() {
     expect(saved.right.axis, 90, reason: 'the other eye is untouched');
   });
 
-  // The QA bugs of T-005 (P3, section 5 of the task). Skipped so the suite stays
-  // green; remove `skip` when the bug is fixed.
+  // The QA bugs of T-005 (P3, section 5 of the task), fixed after QA.
 
   testWidgets('QA bug 1: an old record with axis 0 (the rules allow 0) opens as 180, not "Use 0°"', (tester) async {
     final router = await pumpOptiBook(tester);
@@ -425,7 +424,7 @@ void main() {
     await openAxis(tester, 'Left');
     expect(find.text('Use 0°'), findsNothing, reason: '0 means 180 (AC8)');
     expect(find.text('Use 180°'), findsOneWidget);
-  }, skip: true);
+  });
 
   testWidgets('QA bug 2: touching exactly on the base line, left of the centre, draws 180 on the left',
       (tester) async {
@@ -438,7 +437,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(readout(tester), '180');
     expect(tabo(tester).endRight, isFalse, reason: 'the finger is on the left');
-  }, skip: true);
+  });
 
   testWidgets('QA bug 3: a quick drag that jumps over 90° still ticks once', (tester) async {
     await openRxForm(tester);
@@ -460,7 +459,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(readout(tester), '93');
     expect(clicks, hasLength(1), reason: 'the dial crossed 90°');
-  }, skip: true);
+  });
 }
 
 /// Reads the demo database behind the app.
