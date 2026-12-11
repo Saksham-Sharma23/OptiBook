@@ -159,7 +159,8 @@ class _BillFormScreenState extends ConsumerState<BillFormScreen> {
         _notes.text = b.notes;
       }
     } else {
-      _terms.addAll(_allTerms);
+      // A new order starts with every term switched off: the shop switches on the
+      // ones that apply to this order (FR-ORD-10).
       if (widget.customerId != null) {
         final c = ref.loaded(customerProvider(widget.customerId!)) ?? await customers.get(widget.customerId!);
         if (!mounted) return;
