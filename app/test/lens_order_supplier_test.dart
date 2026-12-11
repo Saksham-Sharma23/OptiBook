@@ -514,8 +514,10 @@ void main() {
       await tester.pumpAndSettle();
       await tester.tap(find.text('Number pad'));
       await tester.pumpAndSettle();
-      if (plus) {
-        await tester.tap(find.text('− / +'));
+      // The pad starts on the other eye's sign (T-003): switch only if it shows the other one.
+      final wrongSign = find.text(plus ? '− / +' : '+ / −');
+      if (wrongSign.evaluate().isNotEmpty) {
+        await tester.tap(wrongSign);
         await tester.pump();
       }
       for (final k in keys) {
@@ -526,20 +528,15 @@ void main() {
       await tester.pumpAndSettle();
     }
 
-    /// Picks an axis. Works with today's picker (one tap on the value) and with the
-    /// T-005 dial picker (the value sets the dial, then "Use N°" picks it).
+    /// Picks an axis with the T-005 picker: the quick pick sets the dial, "Use N°" picks it.
     Future<void> axis(WidgetTester tester, String eye, String value) async {
       await tester.tap(find.bySemanticsLabel(RegExp('^$eye axis')));
       await tester.pumpAndSettle();
-      final asText = find.text(value);
-      // .last: the picker is on top; the other eye's axis cell may show the same value.
-      await tester.tap(asText.evaluate().isNotEmpty ? asText.last : find.bySemanticsLabel(value).last);
+      await tester.ensureVisible(find.bySemanticsLabel(value));
+      await tester.tap(find.bySemanticsLabel(value));
       await tester.pumpAndSettle();
-      final use = find.text('Use $value');
-      if (use.evaluate().isNotEmpty) {
-        await tester.tap(use);
-        await tester.pumpAndSettle();
-      }
+      await tester.tap(find.text('Use $value'));
+      await tester.pumpAndSettle();
     }
 
     Future<void> openCalculator(WidgetTester tester) async {

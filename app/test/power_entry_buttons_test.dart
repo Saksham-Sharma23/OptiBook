@@ -277,7 +277,11 @@ void main() {
       await tapLabel(tester, '-1.25');
       await tester.tap(find.bySemanticsLabel(RegExp('^Right axis')));
       await tester.pumpAndSettle();
-      await tester.tap(find.text('90°'));
+      // The axis picker (T-005): a quick pick sets the dial, Use picks it.
+      await tester.ensureVisible(find.bySemanticsLabel('90°'));
+      await tester.tap(find.bySemanticsLabel('90°'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Use 90°'));
       await tester.pumpAndSettle();
       expect(find.bySemanticsLabel(RegExp(r'^Right axis 90°')), findsOneWidget);
 

@@ -193,8 +193,10 @@ void main() {
       await tester.pumpAndSettle();
       await tester.tap(find.text('Number pad'));
       await tester.pumpAndSettle();
-      if (plus) {
-        await tester.tap(find.text('− / +'));
+      // The pad starts on the other eye's sign (T-003): switch only if it shows the other one.
+      final wrongSign = find.text(plus ? '− / +' : '+ / −');
+      if (wrongSign.evaluate().isNotEmpty) {
+        await tester.tap(wrongSign);
         await tester.pump();
       }
       for (final k in keys) {
@@ -215,7 +217,11 @@ void main() {
       await type(tester, 'Right CYL', ['1', '0', '0']);
       await tester.tap(find.bySemanticsLabel(RegExp('^Right axis')));
       await tester.pumpAndSettle();
-      await tester.tap(find.text('90°'));
+      // The axis picker (T-005): a quick pick sets the dial, Use picks it.
+      await tester.ensureVisible(find.bySemanticsLabel('90°'));
+      await tester.tap(find.bySemanticsLabel('90°'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Use 90°'));
       await tester.pumpAndSettle();
 
       final card = find.text('ORDER FROM SUPPLIER AS');
