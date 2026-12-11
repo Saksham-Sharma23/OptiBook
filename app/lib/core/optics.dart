@@ -56,6 +56,31 @@ class Optics {
     );
   }
 
+  /// A cross power (mixed astigmatism): the lens's two principal powers, SPH and
+  /// SPH + CYL, lie on opposite sides of zero, so it can't be written with SPH and
+  /// CYL of the same sign. Not the same as "the signs differ": +2.00 / −1.00 is not
+  /// a cross (it is +1.00 / +1.00), +1.00 / −2.50 is.
+  static bool isCross(EyePower p) {
+    final sph = p.sph, cyl = p.cyl;
+    if (sph == null || cyl == null || cyl == 0) return false;
+    return sph * (sph + cyl) < -1e-9;
+  }
+
+  /// The power as a supplier stocks it (BR-RX-07). Stock lenses are labelled with
+  /// SPH and CYL of the same sign (the −/− and +/+ charts), so a power written with
+  /// opposite signs is transposed to that form; a [isCross] power has no such form and
+  /// goes in minus-cylinder form. [transposed] means the axis to fit at moved 90°.
+  /// The prescription itself is never changed: this is worked out when shown.
+  static ({EyePower power, bool transposed, bool cross}) supplierForm(EyePower p) {
+    final sph = p.sph ?? 0, cyl = p.cyl;
+    if (cyl == null || cyl == 0 || sph == 0) return (power: p, transposed: false, cross: false);
+    if (isCross(p)) {
+      return cyl > 0 ? (power: transpose(p), transposed: true, cross: true) : (power: p, transposed: false, cross: true);
+    }
+    if ((sph > 0) == (cyl > 0)) return (power: p, transposed: false, cross: false);
+    return (power: transpose(p), transposed: true, cross: false);
+  }
+
   /// Reading (near) power: distance SPH + ADD, cylinder unchanged.
   static EyePower nearPower(EyePower p) {
     if (p.add == null) return p;

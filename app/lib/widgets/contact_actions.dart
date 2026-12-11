@@ -31,3 +31,17 @@ Future<bool> openWhatsApp(BuildContext context, String mobile, [String message =
   if (!ok && context.mounted) toast(context, 'Could not open WhatsApp');
   return ok;
 }
+
+/// Opens WhatsApp with [message] filled in and lets the person choose the chat
+/// (e.g. their lens supplier). True if WhatsApp opened.
+Future<bool> shareOnWhatsApp(BuildContext context, String message) async {
+  final uri = Uri.parse('https://wa.me/?text=${Uri.encodeComponent(message)}');
+  var ok = false;
+  try {
+    ok = await launchUrl(uri, mode: LaunchMode.externalApplication);
+  } on Exception {
+    ok = false;
+  }
+  if (!ok && context.mounted) toast(context, 'Could not open WhatsApp. Use Copy instead.');
+  return ok;
+}

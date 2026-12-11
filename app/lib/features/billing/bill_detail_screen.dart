@@ -17,6 +17,7 @@ import '../../widgets/clarity_page.dart';
 import '../../widgets/common.dart';
 import '../../widgets/contact_actions.dart';
 import '../../widgets/power_grid.dart';
+import '../orders/lens_order.dart';
 import '../orders/orders_screen.dart' show orderDue;
 import 'bill_pdf.dart';
 import 'customer_messages.dart';
@@ -774,7 +775,7 @@ class _BillDetailState extends ConsumerState<_BillDetail> {
         status,
         if (b.prescriptionId != null) ...[
           const ClaritySectionLabel('Eye power'),
-          _OrderPower(prescriptionId: b.prescriptionId!),
+          _OrderPower(prescriptionId: b.prescriptionId!, bill: b),
         ],
         const ClaritySectionLabel('Items'),
         items,
@@ -984,15 +985,21 @@ class _Step extends StatelessWidget {
 }
 
 /// The eye power the order is made to, from its prescription. Tapping opens it.
+/// Until delivery, "Order lenses" sends the power to a supplier in stock form, and a
+/// line says when that form differs from the prescription (FR-ORD-18).
 class _OrderPower extends ConsumerWidget {
-  const _OrderPower({required this.prescriptionId});
+  const _OrderPower({required this.prescriptionId, required this.bill});
   final String prescriptionId;
+  final Bill bill;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final c = Clarity.of(context);
     final rx = ref.watch(prescriptionProvider(prescriptionId));
     final p = rx.value;
+    final lensPower = p != null && hasLensPower(p);
+    final orderable = lensPower && bill.status != OrderStatus.delivered;
+    final note = lensPower ? lensOrderNote(p.right, p.left) : null;
     return Material(
       color: c.surface,
       borderRadius: BorderRadius.circular(CRadius.card),
@@ -1037,6 +1044,44 @@ class _OrderPower extends ConsumerWidget {
                       Text(
                         'IPD ${ipd.toStringAsFixed(ipd % 1 == 0 ? 0 : 1)} mm',
                         style: inter(14, c.secondary).copyWith(fontFeatures: clarityTabular),
+                      ),
+                    ],
+                    if (note != null) ...[
+                      const SizedBox(height: 10),
+                      Row(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Padding(
+                            padding: const EdgeInsets.only(top: 1),
+                            child: Icon(Icons.swap_horiz_rounded, size: 18, color: c.accentText),
+                          ),
+                          const SizedBox(width: 8),
+                          Expanded(
+                            child: Text(
+                              note,
+                              style: inter(14, c.accentText, height: 1.4).copyWith(fontFeatures: clarityTabular),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ],
+                    if (orderable) ...[
+                      const SizedBox(height: 12),
+                      Padding(
+                        padding: const EdgeInsets.only(right: 6),
+                        child: FilledButton.icon(
+                          onPressed: () => showLensOrderSheet(context, bill: bill, rx: p),
+                          style: FilledButton.styleFrom(
+                            backgroundColor: c.accentSoft,
+                            foregroundColor: c.accentText,
+                            elevation: 0,
+                            minimumSize: const Size.fromHeight(44),
+                            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                            textStyle: inter(15, c.accentText, weight: FontWeight.w600),
+                          ),
+                          icon: const Icon(Icons.outbox_rounded, size: 19),
+                          label: const Text('Order lenses'),
+                        ),
                       ),
                     ],
                   ],
