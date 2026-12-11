@@ -2,7 +2,7 @@
 
 What changed in each OptiBook release, in the shop's terms. Newest first.
 
-## Unreleased
+## v1.1.0 (11 Dec 2026)
 
 ### New
 - **Order lenses from the wholesaler** (order page): the power written the way stock lenses are labelled (SPH and CYL of the same sign), cross powers flagged, and the axis to fit at when a lens is transposed. Sent on WhatsApp (pick the supplier's chat) or copied; With ADD, Reading or Distance lenses. The power calculator shows the same "Order from supplier as" card. (T-002)
