@@ -9,6 +9,7 @@ import 'package:optibook/data/models/prescription.dart';
 import 'package:optibook/data/providers.dart';
 import 'package:optibook/data/repositories/memory_repositories.dart';
 import 'package:optibook/features/orders/lens_order.dart';
+import 'package:optibook/widgets/power_grid.dart';
 
 import 'support/test_app.dart';
 
@@ -336,6 +337,29 @@ void main() {
       expect(find.textContaining('L is a cross power'), findsOneWidget);
     });
 
+    testWidgets('AC3 (review fix): with an ADD, the page note gives no wrong axis and the sheet gives the Reading fit axis', (
+      tester,
+    ) async {
+      // The common myope from the review: -1.00 / -0.50 x 90, ADD +2.00. With ADD and
+      // Distance go as written; Reading (+1.00 / -0.50 x 90) goes transposed, fit at 180.
+      db.prescriptions.put(db.prescriptions['rx3']!.copyWith(right: p(-1, -0.5, 90, 2), left: p(-2)));
+      await open(tester, '/bills/b3');
+      await scrollTo(tester, find.text('Order lenses'));
+      expect(find.textContaining('R: the fit axis depends on the lens, see Order lenses'), findsOneWidget);
+      expect(find.textContaining('fit at'), findsNothing, reason: 'no single fit axis holds for every lens');
+
+      await tester.tap(find.text('Order lenses'));
+      await tester.pumpAndSettle();
+      expect(find.text('With ADD'), findsOneWidget);
+      expect(sheetMessage(tester), endsWith('R: -1.00 / -0.50 × 90  Add +2.00\nL: -2.00'));
+      expect(find.textContaining('Fit it at'), findsNothing);
+
+      await tester.tap(find.text('Reading'));
+      await tester.pumpAndSettle();
+      expect(sheetMessage(tester), endsWith('R: +0.50 / +0.50 × 180\nL: -2.00'));
+      expect(find.textContaining('Right: ordered transposed. Fit it at 180°, not 90°.'), findsOneWidget);
+    });
+
     testWidgets(
       'AC3: a prescription with no power (vision only) has no Order lenses button',
       (tester) async {
@@ -508,7 +532,8 @@ void main() {
       await tester.tap(find.bySemanticsLabel(RegExp('^$eye axis')));
       await tester.pumpAndSettle();
       final asText = find.text(value);
-      await tester.tap(asText.evaluate().isNotEmpty ? asText.first : find.bySemanticsLabel(value).first);
+      // .last: the picker is on top; the other eye's axis cell may show the same value.
+      await tester.tap(asText.evaluate().isNotEmpty ? asText.last : find.bySemanticsLabel(value).last);
       await tester.pumpAndSettle();
       final use = find.text('Use $value');
       if (use.evaluate().isNotEmpty) {
@@ -561,6 +586,37 @@ void main() {
       expect(find.textContaining('Left: cross power'), findsOneWidget);
       expect(find.textContaining('Left: ordered transposed. Fit it at 180°, not 90°.'), findsOneWidget);
       expect(find.textContaining('Right:'), findsNothing);
+    });
+
+    testWidgets('the card shows both eyes in supplier form, not the Transposed card\'s form', (tester) async {
+      await openCalculator(tester);
+      // Right +2.00 / -1.00 x 90 -> +1.00 / +1.00 x 180 (transposed).
+      await type(tester, 'Right SPH', ['2', '0', '0'], plus: true);
+      await type(tester, 'Right CYL', ['1', '0', '0']);
+      await axis(tester, 'Right', '90°');
+      // Left +1.00 / -2.50 x 90: a cross, already in minus-cylinder form, so as written
+      // (the Transposed card shows -1.50 / +2.50 x 180 for it).
+      await type(tester, 'Left SPH', ['1', '0', '0'], plus: true);
+      await type(tester, 'Left CYL', ['2', '5', '0']);
+      await axis(tester, 'Left', '90°');
+      await scrollTo(tester, find.text('ORDER FROM SUPPLIER AS'));
+
+      final card = find.byKey(const ValueKey('Order from supplier as'));
+      final table = tester.widget<PowerTable>(find.descendant(of: card, matching: find.byType(PowerTable)));
+      expect([table.right.sph, table.right.cyl, table.right.axis], [1, 1, 180]);
+      expect([table.left.sph, table.left.cyl, table.left.axis], [1, -2.5, 90]);
+      expect(find.descendant(of: card, matching: find.text('-2.50')), findsOneWidget);
+      expect(find.descendant(of: card, matching: find.text('+2.50')), findsNothing);
+
+      await scrollTo(tester, find.textContaining('Left: cross power'));
+      expect(find.textContaining('Right: ordered transposed. Fit it at 180°, not 90°.'), findsOneWidget);
+      expect(find.textContaining('Left: cross power'), findsOneWidget);
+      expect(find.textContaining('Left: ordered transposed'), findsNothing);
+
+      final transposedCard = find.byKey(const ValueKey('Transposed'));
+      await scrollTo(tester, find.text('TRANSPOSED'));
+      final t = tester.widget<PowerTable>(find.descendant(of: transposedCard, matching: find.byType(PowerTable)));
+      expect([t.left.sph, t.left.cyl, t.left.axis], [-1.5, 2.5, 180]);
     });
   });
 
