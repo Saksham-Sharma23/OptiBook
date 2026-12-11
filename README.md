@@ -12,11 +12,11 @@ One app serves many shops. Each shop signs in with Google and sees only its own 
 |---|---|
 | **Home** | Today's sales and collection, pending dues, orders ready and in progress, recent orders; ☰ side menu and a round + for a new order |
 | **Customers** | Search, add/edit with a duplicate-mobile check, profile with call/WhatsApp, total spent, balance, full history |
-| **Orders** | Open orders grouped by what to do first (ready, late, due today…); New order with customer, **Amount**, eye power, items, delivery and advance; Send to lab → Mark ready → Deliver, which makes it the bill |
-| **Prescriptions** | OD/OS power grid with tap-pickers (SPH, CYL, AXIS, ADD), VA, IPD, doctor or in-shop, photos, reading power, comparison with the last visit |
+| **Orders** | Open orders grouped by what to do first (ready, late, due today…); New order with customer, **Amount**, eye power, items, delivery and advance (terms start switched off); Send to lab → Mark ready → Deliver, which makes it the bill; **Order lenses**: the power as the wholesaler stocks it (same-sign, cross powers flagged, the axis to fit at), sent on WhatsApp or copied |
+| **Prescriptions** | OD/OS power grid: SPH/CYL/ADD with a big Minus / Plus and no scrolling (or a number pad), AXIS on a protractor dial with −5…+5, typing and one-tap 5° picks; VA, IPD, doctor or in-shop, photos, reading power, comparison with the last visit |
 | **Bills** | Delivered orders (All · Unpaid · Paid), discount ₹/%, advance and instalments, previous-due warning, Mark as paid, PDF download/share/print |
 | **Customer messages** | "Order ready" and payment reminder on WhatsApp, by first name and without bill numbers, in Friendly / Short / Formal / Hindi or the owner's own words |
-| **Tools** | Power calculator (transposition, reading power, spherical equivalent; lens choice with price in trial), price list, shop details and numbering |
+| **Tools** | Power calculator (supplier form, transposition, reading power, spherical equivalent; lens choice with price in trial), price list, shop details and numbering |
 | **Search & lists** | Search every customer, bill and Rx by any name word (two words find the right person even with a common surname), a mobile number however it's typed (`+91 98765 43210`), or the bill/Rx number; lists load 50 at a time |
 | **Trash** | Deleting moves records to Trash (with Undo); restore within 30 days, then they are removed for good |
 | **Export** | Excel file of customers, prescriptions, bills, items and payments, shared from the phone or saved with a JSON backup to `OptiBook / Exports` in Drive |
