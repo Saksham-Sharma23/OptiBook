@@ -132,7 +132,11 @@ String? lensOrderNote(EyePower right, EyePower left) {
     final transposed = forms.where((f) => f.transposed).length;
     final cross = forms.where((f) => f.cross).length;
     if (transposed > 0 && transposed < forms.length) {
-      parts.add('$eye: the fit axis depends on the lens, see Order lenses');
+      parts.add(
+        cross > 0
+            ? '$eye: the fit axis depends on the lens, and it is a cross power for some lenses; see Order lenses'
+            : '$eye: the fit axis depends on the lens, see Order lenses',
+      );
       continue;
     }
     if (transposed > 0) {

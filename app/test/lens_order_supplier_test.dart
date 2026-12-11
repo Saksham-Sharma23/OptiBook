@@ -637,4 +637,13 @@ void main() {
       expect(hasLensPower(rx(const EyePower(add: 2), const EyePower())), isTrue, reason: 'reading only');
     });
   });
+
+  // QA of T-002 (P3): when the lens form depends on the lens, a cross power must still be named.
+  test('a cross distance lens with an ADD is still named when the fit axis depends on the lens', () {
+    // Distance -1.00 / +3.00 x 90 is a cross (orders +2.00 / -3.00 x 180); Reading +1.00 / +3.00 goes as written.
+    expect(
+      lensOrderNote(p(-1, 3, 90, 2), const EyePower()),
+      'R: the fit axis depends on the lens, and it is a cross power for some lenses; see Order lenses',
+    );
+  });
 }
